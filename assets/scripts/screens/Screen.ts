@@ -1,4 +1,4 @@
-import { BlockInputEvents, Node, tween, UITransform } from 'cc';
+import { BlockInputEvents, Node, Tween, tween, UITransform } from 'cc';
 import { makeNode, opacityOf } from '../core/Kit';
 import { Layout } from '../core/Layout';
 
@@ -24,6 +24,7 @@ export abstract class Screen {
     }
     rebuild() {
         this.node.destroyAllChildren();
+        Tween.stopAllByTarget(this.node); // a closing zoom would otherwise finish on the reopened screen
         this.node.setScale(1, 1);
         this.node.getComponent(UITransform)!.setContentSize(Layout.width, Layout.height);
         this.build();

@@ -53,6 +53,10 @@ node tools/screens.mjs 390 844 temp/screens
 sh tools/publish.sh            # puts the build on GitHub Pages
 ```
 
+## Android app
+
+`android/build.ps1` packs the web build into an APK with the Android SDK tools only, no Gradle. The app works offline and asks for no internet permission. Set `KEYSTORE` and `KEYSTORE_PASS_FILE` to your own signing key first.
+
 ## Credits
 
 The game was first made as a plain web page, which is not in this repository. Art and sound come from there and were exported by `tools/export-art.mjs` and `tools/export-audio.mjs`.

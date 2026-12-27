@@ -75,7 +75,7 @@ export class Hud {
     readonly gear: Node;
     readonly garden: Node;
     /** Stars that have landed. Runs behind the real count while stars are still flying. */
-    starsShown = 0;
+    starsShown = Math.min(Save.data.stars, starsNeeded());
 
     private nest: Sprite;
     private egg: Egg;
