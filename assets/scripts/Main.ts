@@ -46,7 +46,8 @@ export class Main extends Component {
     }
     async start() {
         const dots = this.showLoading();
-        await Promise.all([Art.load(), Sound.load(this.node)]);
+        await Art.load();
+        Sound.load(this.node);
         dots.destroy();
         this.build();
         this.ready = true;

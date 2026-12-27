@@ -12,16 +12,24 @@ export class Sound {
     private static duckFor = 0;
     private static musicWanted = false;
 
-    static async load(host: Node) {
-        const clips = await new Promise<AudioClip[]>((ok, fail) => resources.loadDir('audio', AudioClip, (e, a) => (e ? fail(e) : ok(a))));
-        clips.forEach(c => { this.clips[c.name] = c; });
+    /** Returns at once. Sounds arrive in the background, and one that is missing stays silent. */
+    static load(host: Node) {
         this.effects = host.addComponent(AudioSource);
         this.voice = host.addComponent(AudioSource);
         this.music = host.addComponent(AudioSource);
         for (const s of [this.effects, this.voice, this.music]) s.playOnAwake = false;
-        this.music.clip = this.clips.music;
         this.music.loop = true;
         this.music.volume = MUSIC_VOLUME;
+        const paths = resources.getDirWithPath('audio', AudioClip).map(f => f.path);
+        // The music is the largest file, so it comes last
+        paths.sort((a, b) => +a.endsWith('/music') - +b.endsWith('/music'));
+        for (const path of paths) resources.load(path, AudioClip, (e, clip) => {
+            if (e) return console.warn(`sound ${path}: ${e.message}`);
+            this.clips[clip.name] = clip;
+            if (clip.name !== 'music') return;
+            this.music.clip = clip;
+            if (this.musicWanted) this.music.play();
+        });
     }
     static play(name: string, volume = 1) {
         const clip = this.clips[name];
@@ -41,7 +49,7 @@ export class Sound {
     /** Starts or stops the music to match the settings. Call again after any change. */
     static applySettings(musicAllowed = true) {
         this.musicWanted = musicAllowed && Save.data.sound > 0 && Save.data.music > 0;
-        if (!this.music) return;
+        if (!this.music || !this.music.clip) return;
         if (this.musicWanted) { if (!this.music.playing) this.music.play(); } else this.music.pause();
     }
     static update(dt: number) {
