@@ -1,8 +1,9 @@
-import { Color, Node, Sprite, sys } from 'cc';
-import { Art, clamp, COLORS, hex, makeNode, opacityOf, paint, picture, pickOne, rand, smooth, U } from '../core/Kit';
+import { Color, Label, Node, Sprite, sys, tween, Vec3 } from 'cc';
+import { Art, clamp, COLORS, crown, hex, makeNode, opacityOf, paint, picture, pickOne, rand, smooth, text, U } from '../core/Kit';
 import { Layout } from '../core/Layout';
 import { Save } from '../core/Save';
 import { Sound } from '../core/Sound';
+import { formatNumber } from '../core/Text';
 import { Timeline } from '../core/Timeline';
 
 type Kind = 'shard' | 'drop' | 'star' | 'paper' | 'smoke' | 'spark' | 'ember' | 'ring' | 'glow' | 'rays' | 'fly' | 'beam';
@@ -36,6 +37,7 @@ export class Effects {
     private front: Node;
     private flashSprite: Sprite;
     private shoutNode: Node;
+    private numbers: Node;
     private live: Particle[] = [];
     /** Separate pools, so a reused sprite never has to change parent. */
     private pools: { back: Sprite[]; front: Sprite[] } = { back: [], front: [] };
@@ -52,6 +54,7 @@ export class Effects {
         this.back = makeNode(parent, 'effectsBack');
         this.front = makeNode(parent, 'effectsFront');
         this.shoutNode = makeNode(parent, 'shout');
+        this.numbers = makeNode(parent, 'numbers');
         this.flashSprite = picture(overlay, 'px', 100, 100);
         this.flashSprite.node.active = false;
         // Made up front, so the first blast does not stutter
@@ -64,6 +67,7 @@ export class Effects {
         return !!Save.data.gentle || (!!calmDevice && calmDevice.matches);
     }
     get busy() { return this.live.length > 0 || !!this.shoutNow; }
+    get shouting() { return !!this.shoutNow; }
     get count() { return this.live.length; }
 
     clear() {
@@ -71,6 +75,7 @@ export class Effects {
         this.live.length = 0;
         this.shoutNow = null;
         this.shoutNode.destroyAllChildren();
+        this.numbers.destroyAllChildren();
     }
 
     add(kind: Kind, o: Options) {
@@ -217,6 +222,34 @@ export class Effects {
         node.angle = 4;
         opacityOf(node).opacity = 0;
         this.shoutNow = { t: Timeline.now, y, landed: false };
+    }
+
+    /** A line of text that slams in like a shout, with the crown above it. */
+    banner(line: string, y: number) {
+        const node = this.shoutNode, size = Math.min(16 * U, 88 * U / (line.length * 0.62));
+        node.destroyAllChildren();
+        this.outlined(text(node, line, size, hex('#ffd43a')));
+        crown(node, 20 * U).setPosition(0, size * 0.6 + 9 * U);
+        node.angle = 0;
+        opacityOf(node).opacity = 0;
+        this.shoutNow = { t: Timeline.now, y, landed: false };
+    }
+    /** "+300" rising from the blast. */
+    gain(n: number, x: number, y: number) {
+        const l = text(this.numbers, `+${formatNumber(n)}`, Math.min(16, 10.5 + n / 150) * U, hex('#ffffff')), node = l.node;
+        this.outlined(l);
+        const edge = 50 * U - l.string.length * 4.4 * U;
+        node.setPosition(clamp(x, -edge, edge), y);
+        node.setScale(0.3, 0.3);
+        const at = node.position.clone(), o = opacityOf(node);
+        tween(node).to(0.16, { scale: new Vec3(1.15, 1.15, 1) }, { easing: 'backOut' }).to(0.1, { scale: new Vec3(1, 1, 1) })
+            .to(0.75, { position: new Vec3(at.x, at.y + 9 * U) }, { easing: 'sineOut' }).call(() => node.destroy()).start();
+        tween(o).delay(0.75).to(0.25, { opacity: 0 }).start();
+    }
+    private outlined(l: Label) {
+        l.enableOutline = true;
+        l.outlineColor = hex('#5a1245');
+        l.outlineWidth = 9;
     }
 
     // ---------- Every frame ----------

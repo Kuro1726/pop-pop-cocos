@@ -1,10 +1,11 @@
 import { EventTouch, Input, input, Node, Sprite, sys } from 'cc';
 import { box, clamp, COLORS, hex, makeNode, opacityOf, picture, rand, smooth, U } from '../core/Kit';
 import { Layout } from '../core/Layout';
-import { bestSpot, canMove, deal, fits, play, SHAPES } from '../core/Rules';
+import { bestSpot, canMove, deal, fits, play, points, SHAPES } from '../core/Rules';
 import type { Move, Piece } from '../core/Rules';
 import { Save } from '../core/Save';
 import { Sound } from '../core/Sound';
+import { T } from '../core/Text';
 import { Timeline } from '../core/Timeline';
 import { BoardView } from './BoardView';
 import { Effects } from './Effects';
@@ -49,7 +50,7 @@ export class GameScreen {
     private hatching = false;
     private playable: boolean[] = [];
 
-    constructor(parent: Node, private hud: Hud, private effects: Effects, effectsLayer: Node, private onHatch: () => void) {
+    constructor(parent: Node, private hud: Hud, private effects: Effects, effectsLayer: Node, private onHatch: () => void, private onRoundEnd: () => void) {
         this.node = makeNode(parent, 'game');
         this.board = new BoardView(this.node, effects);
         for (let i = 0; i < 3; i++) this.slots.push(box(this.node, 30 * U, 29 * U, 6 * U, hex('#ffffff'), 112));
@@ -74,8 +75,18 @@ export class GameScreen {
         this.board.refresh();
         this.slots.forEach((s, i) => s.node.setPosition(Layout.slotX(i), Layout.slotY));
     }
-    newBoard() {
-        Save.newBoard();
+    newBoard() { Save.newBoard(); this.reset(); }
+    newRound() {
+        Save.newRound();
+        this.reset();
+        this.dealIn(150);
+    }
+    /** The free continue: the board blows up, the score stays. */
+    continueRound() {
+        Save.data.continued = 1;
+        this.clearBoard();
+    }
+    private reset() {
         this.board.clear();
         this.effects.clear();
         Timeline.clear();
@@ -89,6 +100,7 @@ export class GameScreen {
         this.hud.starsShown = Math.min(Save.data.stars, starsNeeded());
         Layout.refresh();
         this.layout();
+        this.hud.layout();
         this.checkPlayable();
     }
     /** Called when the player comes back to the board. Finishes whatever was pending. */
@@ -96,7 +108,7 @@ export class GameScreen {
         this.lastTouch = Timeline.now;
         this.hatching = false;
         if (Save.data.stars >= starsNeeded()) this.startHatch(0);
-        else if (!canMove(Save.data.board, Layout.n, Save.data.tray)) { this.clearing = true; Timeline.after(500, () => this.clearBoard()); }
+        else if (!canMove(Save.data.board, Layout.n, Save.data.tray)) this.stuck(500);
     }
     /** A phone call in the middle of a drag: the piece goes home. */
     letGo() { if (this.drag) this.sendHome(this.drag); }
@@ -195,19 +207,56 @@ export class GameScreen {
             this.sinceClear = 0;
             this.explode(move);
         }
+        if (Save.keepsScore) this.score(move);
         if (data.tray.every(p => !p)) {
             data.tray = deal(data.board, Layout.n);
-            for (let i = 0; i < 3; i++) {
-                this.appearAt[i] = Timeline.now + 200 + i * 110;
-                Timeline.after(200 + i * 110, () => Sound.play(`deal${i}`));
-            }
+            this.dealIn(200);
         }
-        if (!canMove(data.board, Layout.n, data.tray)) {
-            this.clearing = true;
-            Timeline.after(move.lines.length ? 1700 : 700, () => this.clearBoard());
-        }
+        if (!canMove(data.board, Layout.n, data.tray)) this.stuck(move.lines.length ? 1700 : 700);
         this.checkPlayable();
         Save.write();
+    }
+    private dealIn(ms: number) {
+        for (let i = 0; i < 3; i++) {
+            this.appearAt[i] = Timeline.now + ms + i * 110;
+            Timeline.after(ms + i * 110, () => Sound.play(`deal${i}`));
+        }
+    }
+
+    private score(move: Move) {
+        const data = Save.data, lines = move.lines.length, before = data.score;
+        const gain = points(move.placed.length, lines, this.combo, move.board.every(v => !v));
+        Save.addPoints(gain);
+        this.hud.pulseScore();
+        if (lines) {
+            let x = 0, y = 0;
+            move.placed.forEach(k => { x += Layout.cellX(k) / move.placed.length; y += Layout.cellY(k) / move.placed.length; });
+            Timeline.after(CHARGE + 260, () => this.effects.gain(gain, x, y));
+        }
+        if (!data.target || before > data.target || data.score <= data.target) return;
+        // The old record falls: once per round, after the shout has left
+        Timeline.after(lines ? 1750 : 250, () => {
+            this.effects.banner(T.newBest, Layout.boardCenterY + 14 * U);
+            Sound.play('hatch');
+            Sound.duckMusic(1.4);
+            this.effects.confetti(0, Layout.boardCenterY, 80);
+            for (let i = 0; i < 4; i++) Timeline.after(200 + i * 220, () => this.effects.firework(i));
+        });
+    }
+
+    /** No piece fits. On the 6x6 board the game tidies up by itself, on the 8x8 board the round is over. */
+    private stuck(ms: number) {
+        if (this.clearing) return;
+        this.clearing = true;
+        Timeline.after(ms, () => (Save.keepsScore ? this.endRound() : this.clearBoard()));
+    }
+    private endRound() {
+        if (this.hatching || !this.active || this.flying.length || this.board.blasting.length || this.effects.shouting) { Timeline.after(300, () => this.endRound()); return; }
+        // Show why first: every piece shakes its head
+        for (let i = 0; i < 3; i++) if (Save.data.tray[i]) Timeline.after(i * 170, () => { this.wobbleAt[i] = Timeline.now; Sound.play('back'); });
+        Sound.vibrate([30, 60, 30]);
+        this.board.wave(0, Layout.slotY, 0.4);
+        Timeline.after(1000, () => (this.active ? this.onRoundEnd() : this.endRound()));
     }
 
     /** The moment the whole game is about: the lines wake up, swell, glow white, then burst outwards from the last piece. */
@@ -259,7 +308,7 @@ export class GameScreen {
         });
     }
 
-    /** Nothing fits any more. Nobody loses: the whole board blows up and play goes on. */
+    /** The whole board blows up and play goes on. */
     private clearBoard() {
         if (this.hatching) { Timeline.after(500, () => this.clearBoard()); return; }
         this.letGo();

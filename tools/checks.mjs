@@ -52,10 +52,10 @@ check('sound on again', await g.run('return heard>0&&M.node.getComponents(cc.Aud
 check('the music loop is seamless', Math.abs(await g.run('return M.node.getComponents(cc.AudioSource)[2].duration') - 49.655) < 0.06, await g.run('return M.node.getComponents(cc.AudioSource)[2].duration'));
 
 // Board size, stuck board, break time, starting over
+await g.run('Sv.data.board=Array.from({length:36},(_,k)=>(k%6+Math.floor(k/6))%2);Sv.data.tray=[{shape:22,color:1},{shape:5,color:2},null];M.play.resume()'); await g.sleep(3600);
+check('a stuck 6x6 board clears itself, nobody loses', await g.run('return Sv.data.board.every(v=>!v)&&Sv.data.tray.every(p=>p)&&!M.play.clearing&&!M.round.isOpen&&Sv.data.score===0'));
 await g.run('Sv.data.size=8;M.parents.actions.changed("size")'); await g.sleep(200);
 check('8x8 board keeps the friends', await g.run('return Sv.data.board.length===64&&Sv.data.friends===2&&L.n===8'));
-await g.run('Sv.data.board=Array.from({length:64},(_,k)=>(k%8+Math.floor(k/8))%2);Sv.data.tray=[{shape:22,color:1},{shape:5,color:2},null];M.play.resume()'); await g.sleep(4200);
-check('a stuck board clears itself', await g.run('return Sv.data.board.every(v=>!v)&&Sv.data.tray.every(p=>p)&&!M.play.clearing'));
 await g.run('Sv.data.restMinutes=15;Sv.data.playedMs=15*60000'); await g.sleep(1500);
 check('time is up: the friends fall asleep', await g.run('return M.sleep.isOpen&&Sv.data.sleepUntil>Date.now()'));
 [x, y] = await g.run('return at(M.sleep.node.getChildByName("lock"))');

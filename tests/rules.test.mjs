@@ -94,3 +94,36 @@ test('a good save survives a round trip, and starting over keeps settings', () =
   Save.write();
   assert.equal(Save.data.board.length, 36);
 });
+
+test('points: more lines at once and longer combos are worth more', () => {
+  assert.equal(R.points(4, 0, 0, false), 20);
+  assert.equal(R.points(4, 1, 0, false), 120);
+  assert.equal(R.points(4, 2, 0, false), 320);
+  assert.equal(R.points(4, 1, 2, false), 320);
+  assert.equal(R.points(1, 1, 0, true), 605);
+  assert(R.points(1, 2, 0, false) > 2 * R.points(1, 1, 0, false));
+});
+
+test('scores: the best survives a new round, a new board and an old save', () => {
+  const memory = {};
+  const storage = { getItem: k => memory[k] ?? null, setItem: (k, v) => { memory[k] = v; } };
+  Save.load(storage);
+  Save.data.size = 8;
+  Save.newBoard();
+  Save.addPoints(700);
+  Save.data.continued = 1;
+  Save.newRound();
+  assert.deepEqual([Save.data.score, Save.data.best, Save.data.target, Save.data.continued], [0, 700, 700, 0]);
+  assert(Save.data.board.length === 64 && Save.data.board.every(v => !v) && R.canMove(Save.data.board, 8, Save.data.tray));
+  Save.addPoints(300);
+  Save.write();
+  Save.load(storage);
+  assert.deepEqual([Save.data.score, Save.data.best], [300, 700]);
+  Save.startOver();
+  assert.deepEqual([Save.data.score, Save.data.best, Save.data.target], [0, 0, 0]);
+  // A save from before scores existed, and one with nonsense in it
+  const { score, best, target, continued, ...old } = Save.data;
+  assert.deepEqual([repair(old).data.score, repair(old).data.best], [0, 0]);
+  const odd = repair({ ...old, score: 90, best: 'x', target: 5000 }).data;
+  assert.deepEqual([odd.score, odd.best, odd.target], [90, 90, 90]);
+});

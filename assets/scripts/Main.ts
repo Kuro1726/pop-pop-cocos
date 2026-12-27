@@ -12,6 +12,7 @@ import { Hud } from './game/Hud';
 import { GardenScreen } from './screens/GardenScreen';
 import { HatchScreen } from './screens/HatchScreen';
 import { ParentPanel } from './screens/ParentPanel';
+import { RoundScreen } from './screens/RoundScreen';
 import { SleepScreen } from './screens/SleepScreen';
 import { TitleScreen } from './screens/TitleScreen';
 
@@ -31,6 +32,7 @@ export class Main extends Component {
     private play!: GameScreen;
     private title!: TitleScreen;
     private hatch!: HatchScreen;
+    private round!: RoundScreen;
     private garden!: GardenScreen;
     private parents!: ParentPanel;
     private sleep!: SleepScreen;
@@ -78,7 +80,7 @@ export class Main extends Component {
         this.placeScenery();
         this.hud.layout();
         this.play.layout();
-        for (const s of [this.title, this.garden, this.parents, this.sleep, this.hatch]) if (s.isOpen) s.rebuild();
+        for (const s of [this.title, this.garden, this.parents, this.sleep, this.hatch, this.round]) if (s.isOpen) s.rebuild();
     };
 
     private showLoading(): Node {
@@ -100,11 +102,12 @@ export class Main extends Component {
         const table = makeNode(this.world, 'table'), buttons = makeNode(this.world, 'buttons'), screens = makeNode(this.world, 'screens'), fx = makeNode(this.world, 'fx');
         this.effects = new Effects(this.world, fx, this.node);
         this.hud = new Hud(table, buttons, () => this.openGarden());
-        this.play = new GameScreen(table, this.hud, this.effects, fx, () => this.hatch.open());
+        this.play = new GameScreen(table, this.hud, this.effects, fx, () => this.hatch.open(), () => this.round.open());
         this.title = new TitleScreen(screens, this.effects, () => this.startPlaying());
         this.garden = new GardenScreen(screens, this.effects, () => this.play.resume());
         this.sleep = new SleepScreen(screens, () => this.wakeUp());
         this.hatch = new HatchScreen(screens, this.effects, this.hud.garden, () => { this.placeScenery(); this.play.hatchDone(); });
+        this.round = new RoundScreen(screens, this.effects, () => this.play.continueRound(), () => this.play.newRound());
         this.toast = this.buildToast(screens);
         // The gear also shows on the title screen, so it sits above it
         this.hud.gear.parent = screens;
@@ -187,14 +190,14 @@ export class Main extends Component {
         if (e.keyCode !== KeyCode.ESCAPE && e.keyCode !== KeyCode.MOBILE_BACK) return;
         if (this.parents.isOpen) this.parents.leave();
         else if (this.garden.isOpen) this.garden.leave();
-        else if (!this.hatch.isOpen && !this.sleep.isOpen && !this.title.isOpen) this.title.open();
+        else if (!this.hatch.isOpen && !this.round.isOpen && !this.sleep.isOpen && !this.title.isOpen) this.title.open();
     }
 
     private refreshLayers() {
         const alone = !this.title.isOpen && !this.garden.isOpen && !this.sleep.isOpen;
         this.play.node.active = this.hud.node.active = this.hud.garden.active = alone;
-        this.hud.gear.active = (alone && !this.hatch.isOpen) || this.title.isOpen;
-        this.play.active = alone && !this.parents.isOpen && !this.hatch.isOpen;
+        this.hud.gear.active = (alone && !this.hatch.isOpen && !this.round.isOpen) || this.title.isOpen;
+        this.play.active = alone && !this.parents.isOpen && !this.hatch.isOpen && !this.round.isOpen;
     }
 
     /** Counts playing time and sends everybody to bed when the parents' limit is reached. */
@@ -219,8 +222,8 @@ export class Main extends Component {
             this.gearHeld += dt;
             if (this.gearHeld > HOLD_FOR_PARENTS) { this.gearHeld = -1; this.parents.open(); }
         }
-        for (const s of [this.hatch, this.sleep]) if (s.isOpen) s.update(dt);
-        this.hud.update();
+        for (const s of [this.hatch, this.sleep, this.round]) if (s.isOpen) s.update(dt);
+        this.hud.update(dt);
         if (this.play.node.active) this.play.update(dt);
         this.effects.update(dt);
         this.watchClock(dt);

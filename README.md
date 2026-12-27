@@ -7,7 +7,12 @@ Drag blocks onto the board, fill a row or a column, and it blows up. Every line 
 
 ![Pop Pop! on a phone](docs/screens.png)
 
-There is no reading, no losing, no ads and no accounts. When nothing fits any more, the board blows itself up and play goes on.
+There are no ads and no accounts, and two ways to play:
+
+- **6x6, for small children.** No reading and no losing. When nothing fits any more, the board blows itself up and play goes on.
+- **8x8, for everyone else.** Every move scores, several lines at once and combos multiply it, and the best score is kept. When nothing fits, the round is over, with one free continue.
+
+![Score, new best and the end of a round](docs/score.png)
 
 ## What is inside
 
@@ -24,7 +29,7 @@ There is no reading, no losing, no ads and no accounts. When nothing fits any mo
 | --- | --- |
 | `assets/scripts/core` | Rules, save data, layout, sound, text. `Rules.ts` and `Save.ts` do not touch the engine, so they are tested in Node. |
 | `assets/scripts/game` | The board, pieces, drag and drop, effects, and the row of stars and the egg. |
-| `assets/scripts/screens` | Title, hatching, garden, parents' panel, break time. |
+| `assets/scripts/screens` | Title, hatching, garden, end of a round, parents' panel, break time. |
 | `assets/scripts/Main.ts` | Loads everything and decides which screen is on top. |
 | `tools` | Build from the command line, automatic play, screenshots of every screen, and export of art and sound. |
 
@@ -41,6 +46,7 @@ sh tools/build.sh              # web build into build/web-mobile
 node tools/serve.mjs           # http://localhost:5198
 node tools/autoplay.mjs 6 40   # plays for 40 seconds with real touches and checks every move
 node tools/checks.mjs          # parents' gate, two fingers, sound off, stuck board, break time, rotation
+node tools/score.mjs 390 844 temp/score   # score, record, continue and new game on the 8x8 board
 node tools/screens.mjs 390 844 temp/screens
 sh tools/publish.sh            # puts the build on GitHub Pages
 ```

@@ -1,4 +1,4 @@
-import { Color, Font, Label, Layers, Node, rect, resources, Size, Sprite, SpriteAtlas, SpriteFrame, UIOpacity, UITransform } from 'cc';
+import { Color, Font, Graphics, Label, Layers, Node, rect, resources, Size, Sprite, SpriteAtlas, SpriteFrame, UIOpacity, UITransform } from 'cc';
 
 /** One percent of the play area's width. The play area is always 100 x 180 units. */
 export const U = 7;
@@ -143,6 +143,20 @@ export function text(parent: Node | null, content: string, size: number, color: 
 export function textHeight(l: Label): number {
     l.updateRenderData(true);
     return l.node.getComponent(UITransform)!.height * l.node.scale.y;
+}
+
+/** A small golden crown that marks the best score. */
+export function crown(parent: Node, w: number): Node {
+    const n = makeNode(parent, 'crown'), g = n.addComponent(Graphics), h = w * 0.74;
+    g.fillColor = hex('#ffc020');
+    g.strokeColor = hex('#b56f16');
+    g.lineWidth = w * 0.08;
+    g.lineJoin = Graphics.LineJoin.ROUND;
+    [[-0.4, -0.5], [-0.5, 0.3], [-0.24, -0.02], [0, 0.5], [0.24, -0.02], [0.5, 0.3], [0.4, -0.5]].forEach(([x, y], i) => (i ? g.lineTo(x * w, y * h) : g.moveTo(x * w, y * h)));
+    g.close();
+    g.fill();
+    g.stroke();
+    return n;
 }
 
 export function opacityOf(n: Node): UIOpacity {

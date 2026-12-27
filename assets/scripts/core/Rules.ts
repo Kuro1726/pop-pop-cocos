@@ -66,6 +66,14 @@ export function play(board: number[], n: number, s: Shape, x: number, y: number,
     return { board: next, placed, lines, cleared, clearedColors };
 }
 
+/**
+ * Points for one move: 5 for every cell placed, 100, 300 or 600 for one, two or three lines at once,
+ * multiplied by the combo, and 500 more for an empty board. `combo` is 0 for the first blast of a run.
+ */
+export function points(cells: number, lines: number, combo: number, emptied: boolean): number {
+    return cells * 5 + 50 * lines * (lines + 1) * (combo + 1) + (emptied && lines ? 500 : 0);
+}
+
 /** Best place for a shape: clearing lines first, then the snuggest fit. */
 export function bestSpot(board: number[], n: number, s: Shape): Spot | null {
     let best: Spot | null = null;
