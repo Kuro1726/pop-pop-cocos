@@ -2,7 +2,7 @@ import { sys } from 'cc';
 
 const VI = {
     hold: 'Bố mẹ giữ nút này 1 giây nhé', title: 'Dành cho bố mẹ',
-    size: 'Cỡ bàn', easy: 'Dễ, nổ liên tục', hard: 'Rộng, tính điểm', sizeNote: 'Đổi cỡ bàn thì xếp lại từ đầu, các bạn thú vẫn còn.',
+    size: 'Cỡ bàn', easy: 'Dễ, nổ liên tục', hard: 'Rộng, tính điểm', sizeNote: 'Mỗi cỡ bàn nhớ ván riêng, đổi qua đổi lại không mất.',
     sound: 'Âm thanh', all: 'Đủ', noVoice: 'Không giọng hô', off: 'Tắt', music: 'Nhạc nền', on: 'Bật', vibrate: 'Rung',
     effects: 'Hiệu ứng nổ', big: 'Mạnh', gentle: 'Dịu, không chớp',
     rest: 'Nhắc nghỉ mắt', none: 'Không', min15: '15 phút', min30: '30 phút', restNote: 'Hết giờ, các bạn thú đi ngủ. Muốn chơi tiếp thì bố mẹ giữ ổ khóa 2 giây.',
@@ -18,7 +18,7 @@ const VI = {
 };
 const EN: typeof VI = {
     hold: 'Parents: hold for 1 second', title: 'For parents',
-    size: 'Board size', easy: 'Easy, lots of pops', hard: 'Bigger, with a score', sizeNote: 'Changing the size starts a new board. Animals are kept.',
+    size: 'Board size', easy: 'Easy, lots of pops', hard: 'Bigger, with a score', sizeNote: 'Each size keeps its own game, so switching loses nothing.',
     sound: 'Sound', all: 'All', noVoice: 'No voice', off: 'Off', music: 'Music', on: 'On', vibrate: 'Vibration',
     effects: 'Blast effects', big: 'Big', gentle: 'Gentle, no flash',
     rest: 'Break reminder', none: 'None', min15: '15 min', min30: '30 min', restNote: 'When time is up the animals fall asleep. A parent holds the lock for 2 seconds to continue.',

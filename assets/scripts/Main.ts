@@ -103,7 +103,7 @@ export class Main extends Component {
         this.effects = new Effects(this.world, fx, this.node);
         this.hud = new Hud(table, buttons, () => this.openGarden());
         this.play = new GameScreen(table, this.hud, this.effects, fx, () => this.hatch.open(), () => this.round.open());
-        this.title = new TitleScreen(screens, this.effects, () => this.startPlaying());
+        this.title = new TitleScreen(screens, this.effects, () => this.startPlaying(), size => { Save.switchTo(size); this.play.showBoard(); });
         this.garden = new GardenScreen(screens, this.effects, () => this.play.resume());
         this.sleep = new SleepScreen(screens, () => this.wakeUp());
         this.hatch = new HatchScreen(screens, this.effects, this.hud.garden, () => { this.placeScenery(); this.play.hatchDone(); });
@@ -113,7 +113,7 @@ export class Main extends Component {
         this.hud.gear.parent = screens;
         this.parents = new ParentPanel(screens, {
             changed: key => {
-                if (key === 'size') this.play.newBoard();
+                if (key === 'size') { this.play.showBoard(); if (this.title.isOpen) this.title.showSize(); }
                 if (key === 'restMinutes') Save.data.playedMs = 0;
                 if (key === 'vibrate') Sound.vibrate(60);
                 Sound.applySettings();

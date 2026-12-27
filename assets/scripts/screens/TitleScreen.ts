@@ -1,22 +1,26 @@
 import { Node, tween, UITransform, Vec3 } from 'cc';
-import { friendFrame, makeNode, onTap, opacityOf, picture, U } from '../core/Kit';
+import { box, crown, friendFrame, hex, makeNode, onTap, opacityOf, picture, text, U } from '../core/Kit';
 import { Layout } from '../core/Layout';
 import { Save } from '../core/Save';
 import { Sound } from '../core/Sound';
+import { formatNumber } from '../core/Text';
 import { Effects } from '../game/Effects';
 import { Screen } from './Screen';
 
 /** POP POP! falls in letter by letter, three friends bounce, one big button. No reading needed. */
 export class TitleScreen extends Screen {
     private leaving = false;
+    private picked: { size: number; on: Node; off: Node }[] = [];
 
-    constructor(parent: Node, private effects: Effects, private onPlay: () => void) { super(parent, 'title'); }
+    constructor(parent: Node, private effects: Effects, private onPlay: () => void, private onSize: (size: number) => void) { super(parent, 'title'); }
 
     open() { this.leaving = false; this.appear(0); }
 
     protected build() {
         const { height, pixel } = Layout, playSize = Math.min(34 * U, 210 * pixel), palW = 25 * U, palH = palW * 245 / 220;
-        const playY = -height * 0.44 + playSize / 2, palY = playY + playSize / 2 + height * 0.03;
+        // The board choice sits under the play button, or beside it on a wide window
+        const wide = Layout.width > 150 * U, choiceW = 36 * U, choiceH = Math.max(15 * U, 48 * pixel), bottom = -height * (wide ? 0.44 : 0.465);
+        const playY = bottom + playSize / 2 + (wide ? 0 : choiceH + 3.5 * U), palY = playY + playSize / 2 + height * 0.03;
         this.buildLetters((height / 2 - Math.max(80 * pixel, height * 0.1) + palY + palH) / 2);
 
         [2, 1, 3].forEach((back, i) => {
@@ -33,7 +37,41 @@ export class TitleScreen extends Screen {
         const face = picture(button, 'play', 280 * k).node;
         tween(face).repeatForever(tween<Node>().to(0.65, { scale: new Vec3(1.07, 1.07, 1) }, { easing: 'sineInOut' }).to(0.65, { scale: new Vec3(1, 1, 1) }, { easing: 'sineInOut' })).start();
         onTap(button, () => this.play(playY));
+
+        this.picked = [];
+        [6, 8].forEach((size, i) => {
+            const side = i ? 1 : -1, x = side * (wide ? playSize * 0.625 + 3 * U + choiceW / 2 : choiceW / 2 + 2 * U);
+            this.buildChoice(size, x, wide ? playY : bottom + choiceH / 2, choiceW, choiceH);
+        });
+        this.showSize();
     }
+
+    /** One of the two boards to pick from: smiling tiles for the easy one, the crown and the best score for the other. */
+    private buildChoice(size: number, x: number, y: number, w: number, h: number) {
+        const n = makeNode(this.node, `size${size}`, x, y), k = h / (15 * U), radius = 4.5 * U * k;
+        n.getComponent(UITransform)!.setContentSize(w, h);
+        const off = makeNode(n, 'off'), on = makeNode(n, 'on');
+        box(off, w, h, radius, hex('#ffffff'), 150);
+        box(on, w, h, radius, hex('#b56f16')).node.setPosition(0, -0.8 * U);
+        box(on, w, h, radius, hex('#ffd452'));
+        text(n, `${size}×${size}`, 6 * U * k, hex('#4a3524')).node.setPosition(0, 2.9 * U * k);
+        const low = -3.6 * U * k;
+        if (size === 6) [1, 3, 4].forEach((c, i) => picture(n, `tile${c}b`, 5.4 * U * k).node.setPosition((i - 1) * 5.8 * U * k, low));
+        else {
+            const best = Save.data.best ? formatNumber(Save.data.best) : '', half = best.length * 1.2 * U * k;
+            crown(n, 5 * U * k).setPosition(best ? -half - 0.6 * U * k : 0, low);
+            if (best) text(n, best, 4.2 * U * k, hex('#7a4a12')).node.setPosition(2.9 * U * k, low);
+        }
+        this.picked.push({ size, on, off });
+        onTap(n, () => {
+            if (this.leaving || Save.data.size === size) return;
+            Sound.play('place3');
+            Sound.vibrate(20);
+            this.onSize(size);
+            this.showSize();
+        });
+    }
+    showSize() { this.picked.forEach(p => { p.on.active = Save.data.size === p.size; p.off.active = !p.on.active; }); }
 
     private buildLetters(centerY: number) {
         const size = 22 * U, gapX = 1.6 * U, gapY = 2.5 * U, drop = Layout.height * 0.7;

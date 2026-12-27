@@ -15,6 +15,12 @@ check('a short tap on the gear does not open the settings', !(await g.run('retur
 await g.tap(x, y, 1100); await g.sleep(150);
 check('a long press does', await g.run('return M.parents.isOpen'));
 await g.run('M.parents.leave()');
+// The board choice on the title screen
+const before = await g.run('return Sv.data.board.join("")');
+await g.tapNode('M.title.node.getChildByName("size8")'); await g.sleep(200);
+check('the title screen switches to 8x8', await g.run('return Sv.data.size===8&&L.n===8&&Sv.data.board.length===64&&M.title.isOpen&&save().size===8'));
+await g.tapNode('M.title.node.getChildByName("size6")'); await g.sleep(200);
+check('and back to the same 6x6 game', await g.run('return Sv.data.size===6&&L.n===6&&Sv.data.board.join("")') === before);
 await start();
 check('play starts', await g.run('return M.play.active'));
 
@@ -54,7 +60,7 @@ check('the music loop is seamless', Math.abs(await g.run('return M.node.getCompo
 // Board size, stuck board, break time, starting over
 await g.run('Sv.data.board=Array.from({length:36},(_,k)=>(k%6+Math.floor(k/6))%2);Sv.data.tray=[{shape:22,color:1},{shape:5,color:2},null];M.play.resume()'); await g.sleep(3600);
 check('a stuck 6x6 board clears itself, nobody loses', await g.run('return Sv.data.board.every(v=>!v)&&Sv.data.tray.every(p=>p)&&!M.play.clearing&&!M.round.isOpen&&Sv.data.score===0'));
-await g.run('Sv.data.size=8;M.parents.actions.changed("size")'); await g.sleep(200);
+await g.run('Sv.switchTo(8);M.parents.actions.changed("size")'); await g.sleep(200);
 check('8x8 board keeps the friends', await g.run('return Sv.data.board.length===64&&Sv.data.friends===2&&L.n===8'));
 await g.run('Sv.data.restMinutes=15;Sv.data.playedMs=15*60000'); await g.sleep(1500);
 check('time is up: the friends fall asleep', await g.run('return M.sleep.isOpen&&Sv.data.sleepUntil>Date.now()'));

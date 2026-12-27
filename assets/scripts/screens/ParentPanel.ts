@@ -81,7 +81,7 @@ export class ParentPanel extends Screen {
             const on = Save.data[key] === value;
             const b = this.button(this.content, label, w, h, on ? PICKED : SAND, INK, 14.5, () => {
                 if (Save.data[key] === value) return;
-                (Save.data as SaveData)[key] = value;
+                if (key === 'size') Save.switchTo(value); else (Save.data as SaveData)[key] = value;
                 this.actions.changed(key);
                 Save.write();
                 Sound.play('tap');

@@ -127,3 +127,22 @@ test('scores: the best survives a new round, a new board and an old save', () =>
   const odd = repair({ ...old, score: 90, best: 'x', target: 5000 }).data;
   assert.deepEqual([odd.score, odd.best, odd.target], [90, 90, 90]);
 });
+
+test('each board size keeps its own game', () => {
+  const memory = {};
+  const storage = { getItem: k => memory[k] ?? null, setItem: (k, v) => { memory[k] = v; } };
+  Save.load(storage);
+  Save.switchTo(8);
+  Save.addPoints(450);
+  Save.data.board = Save.data.board.map((v, k) => (k === 60 ? 3 : v));
+  const big = Save.data.board.slice();
+  Save.switchTo(6);
+  assert.deepEqual([Save.data.board.length, Save.data.score, Save.data.best], [36, 0, 450]);
+  Save.load(storage);
+  Save.switchTo(8);
+  assert.deepEqual([Save.data.board, Save.data.score, Save.data.best], [big, 450, 450]);
+  Save.data.parked.board = [1, 2];
+  assert.equal(repair(JSON.parse(JSON.stringify(Save.data))).data.parked, null, 'a broken parked game is dropped');
+  Save.startOver();
+  assert.equal(Save.data.parked, null);
+});

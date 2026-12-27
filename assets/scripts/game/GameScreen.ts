@@ -76,6 +76,8 @@ export class GameScreen {
         this.slots.forEach((s, i) => s.node.setPosition(Layout.slotX(i), Layout.slotY));
     }
     newBoard() { Save.newBoard(); this.reset(); }
+    /** Shows whatever is in the save, for example after a change of board size. */
+    showBoard() { this.reset(); }
     newRound() {
         Save.newRound();
         this.reset();
