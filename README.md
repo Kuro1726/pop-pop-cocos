@@ -47,6 +47,6 @@ sh tools/publish.sh            # puts the build on GitHub Pages
 
 ## Credits
 
-The game was first made as a plain web page: [Pop Pop! web version](https://github.com/Kuro1726/pop-pop). Art and sound come from there and are exported by `tools/export-art.mjs` and `tools/export-audio.mjs`.
+The game was first made as a plain web page, which is not in this repository. Art and sound come from there and were exported by `tools/export-art.mjs` and `tools/export-audio.mjs`.
 Design direction and testing by Pham Anh Tu. Most of the code was written with an AI assistant (Claude).
 Font: [Nunito](NUNITO-OFL.txt), SIL Open Font License.
