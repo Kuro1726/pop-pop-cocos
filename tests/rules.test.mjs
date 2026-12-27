@@ -1,0 +1,96 @@
+// Run: node tests/rules.test.mjs   (Node 24, which loads TypeScript directly)
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { registerHooks } from 'node:module';
+
+// Cocos imports have no file extension; teach Node to find them
+registerHooks({ resolve: (id, ctx, next) => next(/^\.\.?\//.test(id) && !/\.\w+$/.test(id) ? id + '.ts' : id, ctx) });
+const R = await import('../assets/scripts/core/Rules.ts');
+const { repair, Save } = await import('../assets/scripts/core/Save.ts');
+const empty = n => Array(n * n).fill(0);
+
+test('a row and a column clear together and share one cell', () => {
+  const b = empty(6);
+  for (let i = 0; i < 6; i++) if (i !== 2) { b[12 + i] = 1; b[i * 6 + 2] = 2; }
+  const before = b.slice(), m = R.play(b, 6, R.SHAPES[0], 2, 2, 3);
+  assert.equal(m.lines.length, 2);
+  assert.equal(m.cleared.length, 11);
+  assert.equal(m.clearedColors.length, 11);
+  assert(m.board.every(v => v === 0));
+  assert.deepEqual(b, before, 'the input board must not change');
+});
+
+test('shapes cannot leave the board or overlap', () => {
+  const b = empty(6); b[0] = 1;
+  assert(!R.fits(b, 6, R.SHAPES[0], 0, 0));
+  assert(!R.fits(b, 6, R.SHAPES[3], 4, 0));
+  assert(!R.fits(b, 6, R.SHAPES[3], -1, 1));
+  assert(R.fits(b, 6, R.SHAPES[3], 3, 0));
+});
+
+test('the first board needs one drag to blast', () => {
+  for (const n of [6, 8]) {
+    const { board, tray } = R.firstBoard(n);
+    if (n === 6) assert.equal(R.bestSpot(board, n, R.SHAPES[tray[1].shape]).lines, 1);
+    assert(R.canMove(board, n, tray));
+  }
+});
+
+test('lines one cell short glow in the right place', () => {
+  const b = empty(6);
+  for (let i = 0; i < 5; i++) b[i] = 1;
+  const { awake, gaps } = R.almostFull(b, 6);
+  assert.deepEqual([...gaps], [5]);
+  assert.equal(awake.size, 5);
+});
+
+for (const n of [6, 8]) test(`a clumsy player is never dealt an impossible tray (${n}x${n})`, () => {
+  let moves = 0, blasts = 0, stuck = 0;
+  for (let game = 0; game < 120; game++) {
+    let b = empty(n);
+    for (let round = 0; round < 20; round++) {
+      const tray = R.deal(b, n);
+      assert.equal(tray.length, 3);
+      assert.equal(new Set(tray.map(p => p.color)).size, 3);
+      assert(R.canMove(b, n, tray));
+      for (const p of tray) {
+        const s = R.SHAPES[p.shape], spots = [];
+        for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (R.fits(b, n, s, x, y)) spots.push({ x, y });
+        if (!spots.length) { stuck++; b = empty(n); break; }
+        const c = Math.random() < 0.4 ? R.bestSpot(b, n, s) : spots[Math.floor(Math.random() * spots.length)];
+        const m = R.play(b, n, s, c.x, c.y, p.color);
+        b = m.board; moves++; if (m.lines.length) blasts++;
+      }
+    }
+  }
+  assert(moves / blasts < (n === 6 ? 6 : 14), `blasts are too rare: one in ${(moves / blasts).toFixed(1)} moves`);
+  console.log(`${n}x${n}: ${moves} moves, a blast every ${(moves / blasts).toFixed(1)}, stuck every ${(moves / Math.max(1, stuck)).toFixed(0)}`);
+});
+
+test('broken saves are repaired', () => {
+  const bad = [null, 5, 'x', [], { size: 7 }, { size: 6, board: [1, 2], tray: 'x', friends: -3, stars: 'a' },
+    { size: 6, board: empty(6), tray: [null, null, null] }, { size: 6, board: empty(6).fill(9), tray: [{ shape: 0, color: 1 }, null, null] },
+    { size: 6, board: empty(6), tray: [{ shape: 99, color: 1 }, null, null] }, { size: 6, board: empty(6), tray: [{}, null, null] }];
+  for (const raw of bad) {
+    const { data } = repair(raw);
+    assert.equal(data.board.length, data.size ** 2);
+    assert.equal(data.tray.length, 3);
+    assert(data.friends >= 0 && data.stars >= 0);
+    assert(R.canMove(data.board, data.size, data.tray));
+  }
+});
+
+test('a good save survives a round trip, and starting over keeps settings', () => {
+  const box = {}, storage = { getItem: k => box[k] ?? null, setItem: (k, v) => { box[k] = v; } };
+  Save.load(storage);
+  assert(Save.fresh);
+  Object.assign(Save.data, { friends: 14, stars: 2, music: 0, size: 8 }); Save.newBoard();
+  Save.load(storage);
+  assert(!Save.fresh);
+  assert.equal(Save.data.friends, 14); assert.equal(Save.data.music, 0); assert.equal(Save.data.board.length, 64);
+  Save.startOver();
+  assert.equal(Save.data.friends, 0); assert.equal(Save.data.music, 0); assert.equal(Save.data.size, 8);
+  Save.load({ getItem: () => '{broken', setItem() { throw new Error('full'); } });
+  Save.write();
+  assert.equal(Save.data.board.length, 36);
+});
