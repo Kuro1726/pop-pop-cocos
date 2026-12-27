@@ -35,7 +35,8 @@ await g.sleep(2100); await shot('4-round');
 check('the whole score is counted up', await g.run('return M.round.counted===1&&M.round.record'));
 await g.tap(...await center('continue')); await g.sleep(300);
 check('continue closes the card', await g.run('return !M.round.isOpen'));
-check('continue clears the board and keeps the score', await wait('!M.play.clearing') && await g.run('return Sv.data.board.every(v=>!v)&&Sv.data.tray.every(p=>p)&&Sv.data.score===12505&&save().continued===1'));
+check('continue clears the board and keeps the score', await wait('!M.play.clearing') && await g.run('return Sv.data.board.every(v=>!v)&&Sv.data.tray.every(p=>p)&&Sv.data.score===12505&&save().continued===1'),
+  JSON.stringify(g.errors) + await g.run('const frames=await new Promise(r=>{let n=0;const f=()=>{n++;requestAnimationFrame(f)};requestAnimationFrame(f);setTimeout(()=>r(n),500)});return JSON.stringify({framesInHalfASecond:frames,clearing:M.play.clearing,active:M.play.active,filled:Sv.data.board.filter(v=>v).length,tray:Sv.data.tray.map(p=>!!p),score:Sv.data.score,continued:Sv.data.continued,saved:save().continued})'));
 
 await g.sleep(500); await g.run('Sv.data.target=99000;Sv.data.best=99000;' + jam); await wait('M.round.isOpen'); await g.sleep(2300); await shot('5-round-again');
 check('only one continue per round', await g.run('return !M.round.node.getChildByName("panel").getChildByName("continue")&&!M.round.record'));

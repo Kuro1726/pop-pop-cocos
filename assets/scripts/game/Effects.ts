@@ -236,15 +236,22 @@ export class Effects {
     }
     /** "+300" rising from the blast. */
     gain(n: number, x: number, y: number) {
-        const l = text(this.numbers, `+${formatNumber(n)}`, Math.min(16, 10.5 + n / 150) * U, hex('#ffffff')), node = l.node;
+        const big = n >= 300;
+        const l = text(this.numbers, `+${formatNumber(n)}`, Math.min(16, 10.5 + n / 150) * U, hex(big ? '#ffe259' : '#ffffff')), node = l.node;
         this.outlined(l);
-        const edge = 50 * U - l.string.length * 4.4 * U;
-        node.setPosition(clamp(x, -edge, edge), y);
+        const edge = 50 * U - l.string.length * 4.4 * U, px = clamp(x, -edge, edge);
+        node.setPosition(px, y);
         node.setScale(0.3, 0.3);
-        const at = node.position.clone(), o = opacityOf(node);
-        tween(node).to(0.16, { scale: new Vec3(1.15, 1.15, 1) }, { easing: 'backOut' }).to(0.1, { scale: new Vec3(1, 1, 1) })
+        const at = node.position.clone(), o = opacityOf(node), peak = big ? 1.28 : 1.15;
+        tween(node).to(0.16, { scale: new Vec3(peak, peak, 1) }, { easing: 'backOut' }).to(0.1, { scale: new Vec3(1, 1, 1) })
             .to(0.75, { position: new Vec3(at.x, at.y + 9 * U) }, { easing: 'sineOut' }).call(() => node.destroy()).start();
         tween(o).delay(0.75).to(0.25, { opacity: 0 }).start();
+        if (big && !Effects.gentle) {
+            for (let i = 0; i < 4; i++) {
+                const a = rand(0, 6.3), v = U * rand(28, 52);
+                this.add('star', { x: px, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v + U * 18, color: '#fff3b0', size: U * 2.2, life: 480, angle: rand(0, 6) });
+            }
+        }
     }
     private outlined(l: Label) {
         l.enableOutline = true;

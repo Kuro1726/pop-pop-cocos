@@ -1,9 +1,10 @@
 import { Label, Node, Sprite, tween, Tween, UITransform, Vec3 } from 'cc';
-import { Art, box, clamp, crown, Egg, FRIENDS, friendFrame, hex, makeNode, onTap, paint, picture, text, U } from '../core/Kit';
+import { Art, box, clamp, crown, Egg, FRIENDS, friendFrame, hex, makeNode, onTap, paint, picture, put, text, U } from '../core/Kit';
 import { Layout } from '../core/Layout';
 import { Save } from '../core/Save';
 import { formatNumber, T } from '../core/Text';
 import { Timeline } from '../core/Timeline';
+import { Effects } from './Effects';
 
 /** Lines needed to hatch the next egg. Starts small so the first friend comes quickly. */
 export const starsNeeded = () => Math.min(3 + Math.floor(Save.data.friends / 2), 6);
@@ -23,25 +24,48 @@ class Plate {
     readonly node: Node;
     private label: Label;
     private back: Sprite;
+    private crownNode: Node | null = null;
     private shown = -1;
+    private baseScale = 1;
+
     constructor(parent: Node, best: boolean) {
         this.node = makeNode(parent, best ? 'best' : 'score');
         this.back = box(this.node, 25 * U, 16 * U, 4 * U, hex('#ffffff'), 225);
-        if (best) crown(this.node, 5.4 * U).setPosition(0, 4.3 * U);
-        else text(this.node, T.score, 3.6 * U, hex('#8a5a1c')).node.setPosition(0, 4.3 * U);
+        if (best) {
+            this.crownNode = crown(this.node, 5.4 * U);
+            this.crownNode.setPosition(0, 4.3 * U);
+        } else text(this.node, T.score, 3.6 * U, hex('#8a5a1c')).node.setPosition(0, 4.3 * U);
         this.label = text(this.node, '', 6.6 * U, hex('#4a3524'));
         this.label.node.setPosition(0, -2.2 * U);
     }
-    set(value: number, golden = false) {
-        paint(this.back, hex(golden ? '#ffe27a' : '#ffffff'), 225);
-        if (value === this.shown) return;
-        this.shown = value;
-        const s = this.label.string = formatNumber(value), k = Math.min(1, 22 / (s.length * 4));
-        this.label.node.setScale(k, k);
+    set(value: number, color = '#ffffff', rolling = false) {
+        paint(this.back, hex(color), 225);
+        if (value !== this.shown) {
+            this.shown = value;
+            const s = this.label.string = formatNumber(value);
+            this.baseScale = Math.min(1, 22 / (s.length * 4));
+        }
+        const scale = this.baseScale * (rolling ? 1.07 : 1);
+        put(this.label.node, 0, -2.2 * U, scale, scale);
     }
-    pulse() {
+    setCrown(lift: number, angle: number) {
+        const c = this.crownNode;
+        if (!c) return;
+        const y = 4.3 * U + lift;
+        if (c.position.y !== y) c.setPosition(0, y);
+        if (c.angle !== angle) c.angle = angle;
+    }
+    popCrown() {
+        const c = this.crownNode;
+        if (!c) return;
+        Tween.stopAllByTarget(c);
+        c.angle = 0;
+        tween(c).to(0.11, { scale: new Vec3(1.45, 1.45, 1) }, { easing: 'sineOut' }).to(0.24, { scale: new Vec3(1, 1, 1) }, { easing: 'backOut' }).start();
+    }
+    pulse(big = false) {
         Tween.stopAllByTarget(this.node);
-        tween(this.node).to(0.09, { scale: new Vec3(1.16, 1.16, 1) }, { easing: 'sineOut' }).to(0.2, { scale: new Vec3(1, 1, 1) }, { easing: 'backOut' }).start();
+        const top = big ? 1.24 : 1.16;
+        tween(this.node).to(0.09, { scale: new Vec3(top, top, 1) }, { easing: 'sineOut' }).to(0.2, { scale: new Vec3(1, 1, 1) }, { easing: 'backOut' }).start();
     }
 }
 
@@ -55,6 +79,7 @@ export class Hud {
 
     private nest: Sprite;
     private egg: Egg;
+    private eggGlow: Sprite;
     private eggPivot: Node;
     private pals: { pivot: Node; sprite: Sprite }[] = [];
     private stars: Sprite[] = [];
@@ -62,6 +87,10 @@ export class Hud {
     private best: Plate;
     /** The score on screen, which runs up to the real one. */
     private counted = Save.data.score;
+    private lastMilestone = Math.floor(Save.data.score / 1000);
+    private milestoneFlash = 0;
+    private recordBeaten = Save.data.score > Save.data.target && Save.data.target > 0;
+    private gardenBody: Node;
     private gardenIcon: Sprite;
     private gardenEgg: Egg;
     private badge: Sprite;
@@ -78,19 +107,23 @@ export class Hud {
         this.score = new Plate(this.node, false);
         this.best = new Plate(this.node, true);
         this.eggPivot = makeNode(this.node, 'eggPivot');
+        this.eggGlow = picture(this.eggPivot, 'glow', 40 * U);
+        this.eggGlow.node.setPosition(0, 0.42 * 30 * U);
+        this.eggGlow.node.active = false;
         this.egg = new Egg(this.eggPivot, 25 * U);
         this.egg.node.setPosition(0, 0.42 * 30 * U);
         for (let i = 0; i < 6; i++) this.stars.push(picture(this.node, 'starEmpty', 160 * 2.7 * U / 58));
 
         this.garden = makeNode(buttons, 'gardenButton');
-        picture(this.garden, 'button', 112);
-        this.gardenIcon = picture(this.garden, 'ga0', 84);
+        this.gardenBody = makeNode(this.garden, 'body');
+        picture(this.gardenBody, 'button', 112);
+        this.gardenIcon = picture(this.gardenBody, 'ga0', 84);
         this.gardenIcon.node.setPosition(0, 5);
-        this.gardenEgg = new Egg(this.garden, 58);
+        this.gardenEgg = new Egg(this.gardenBody, 58);
         this.gardenEgg.node.setPosition(0, 6);
-        this.badge = box(this.garden, 50, 50, 25, hex('#ff5f4a'));
+        this.badge = box(this.gardenBody, 50, 50, 25, hex('#ff5f4a'));
         this.badge.node.setPosition(42, 42);
-        this.count = text(this.garden, '', 30, hex('#ffffff'));
+        this.count = text(this.gardenBody, '', 30, hex('#ffffff'));
         this.count.node.setPosition(42, 43);
         this.garden.getComponent(UITransform)!.setContentSize(124, 124);
 
@@ -122,7 +155,12 @@ export class Hud {
     refresh() {
         const hatched = Save.data.friends, need = starsNeeded(), scored = Save.keepsScore;
         this.score.node.active = this.best.node.active = scored;
-        if (Save.data.score < this.counted) this.counted = Save.data.score;
+        if (Save.data.score < this.counted) {
+            this.counted = Save.data.score;
+            this.lastMilestone = Math.floor(Save.data.score / 1000);
+            this.milestoneFlash = 0;
+            this.recordBeaten = Save.data.score > Save.data.target && Save.data.target > 0;
+        }
         this.showScore();
         this.egg.set(hatched, Math.min(3, Math.floor(this.starsShown / need * 3.5)));
         this.pals.forEach((p, i) => { p.pivot.active = hatched > i && !scored; if (hatched > i) p.sprite.spriteFrame = Art.frame(friendFrame(hatched - 1 - i)); });
@@ -142,27 +180,60 @@ export class Hud {
     get starY() { return Layout.top - 45.2 * U; }
 
     private showScore() {
-        const d = Save.data, n = Math.round(this.counted);
-        this.score.set(n);
+        const d = Save.data, n = Math.round(this.counted), rolling = this.counted < d.score - 0.5;
+        const beaten = n > d.target && d.target > 0;
+        const near = Save.keepsScore && d.target >= 100 && !beaten && d.target - n <= Math.max(200, d.target * 0.12);
+        const calm = Effects.gentle, now = Timeline.now;
+
+        this.score.set(n, this.milestoneFlash > 0 ? '#fff0a8' : '#ffffff', rolling);
+        let bestColor = '#ffffff';
+        if (beaten) {
+            bestColor = '#ffe27a';
+            if (!this.recordBeaten) { this.recordBeaten = true; this.best.popCrown(); }
+            this.best.setCrown(0, 0);
+        } else if (near) {
+            bestColor = '#fff1b8';
+            this.best.setCrown(calm ? 0 : (0.5 + 0.5 * Math.sin(now / 240)) * 0.9 * U, calm ? 0 : Math.sin(now / 180) * 8);
+        } else {
+            this.best.setCrown(0, 0);
+        }
         // The best runs along once it is being beaten
-        this.best.set(Math.max(d.target, n), n > d.target && d.target > 0);
+        this.best.set(Math.max(d.target, n), bestColor);
     }
     pulseScore() { this.score.pulse(); if (Save.data.score > Save.data.target) this.best.pulse(); }
     bounceEgg() { hop(this.eggPivot); }
     cheer() { this.pals.forEach(p => { if (p.pivot.active) { p.pivot.setPosition(p.pivot.position.x, Layout.top - 40.66 * U); hop(p.pivot, 2, 5.5 * U); } }); }
     pulseGarden() {
-        const s = this.garden.scale.x;
-        tween(this.garden).to(0.14, { scale: new Vec3(s * 1.18, s * 1.18, 1) }, { easing: 'sineOut' }).to(0.2, { scale: new Vec3(s, s, 1) }, { easing: 'backOut' }).start();
+        Tween.stopAllByTarget(this.gardenBody);
+        tween(this.gardenBody).to(0.14, { scale: new Vec3(1.18, 1.18, 1) }, { easing: 'sineOut' }).to(0.2, { scale: new Vec3(1, 1, 1) }, { easing: 'backOut' }).start();
     }
     update(dt: number) {
-        const goal = Save.data.score;
+        const d = Save.data, goal = d.score, now = Timeline.now, calm = Effects.gentle;
+        let dirty = false;
         if (this.counted < goal) {
             this.counted = Math.min(goal, this.counted + Math.max(60, (goal - this.counted) * 6) * dt);
-            this.showScore();
+            const milestone = Math.floor(Math.round(this.counted) / 1000);
+            if (Save.keepsScore && milestone > this.lastMilestone) {
+                this.lastMilestone = milestone;
+                this.milestoneFlash = 0.45;
+                this.score.pulse(true);
+            }
+            dirty = true;
         }
-        // Now and then the egg rocks, as if someone inside wants to get out
-        const k = (Timeline.now % 2600) / 2600;
-        this.eggPivot.angle = k < 0.6 ? 0 : Math.sin((k - 0.6) / 0.4 * Math.PI * 3) * 4 * (1 - (k - 0.6) / 0.6);
+        if (this.milestoneFlash > 0) {
+            this.milestoneFlash = Math.max(0, this.milestoneFlash - dt);
+            dirty = true;
+        }
+        const near = Save.keepsScore && d.target >= 100 && Math.round(this.counted) <= d.target && d.target - Math.round(this.counted) <= Math.max(200, d.target * 0.12);
+        if (dirty || near) this.showScore();
+
+        // Now and then the egg rocks, faster and with a warm glow when one star away from hatching
+        const almost = this.starsShown === starsNeeded() - 1;
+        this.eggGlow.node.active = almost;
+        if (almost) paint(this.eggGlow, hex('#ffe27a'), calm ? 110 : 85 + 75 * (0.5 + 0.5 * Math.sin(now / 280)));
+        const period = almost ? 1700 : 2600, maxAngle = (almost ? 5.5 : 4) * (calm ? 0.5 : 1);
+        const k = (now % period) / period;
+        this.eggPivot.angle = k < 0.6 ? 0 : Math.sin((k - 0.6) / 0.4 * Math.PI * 3) * maxAngle * (1 - (k - 0.6) / 0.6);
     }
     static friendName(n: number) { return FRIENDS[n % 12].name; }
 }

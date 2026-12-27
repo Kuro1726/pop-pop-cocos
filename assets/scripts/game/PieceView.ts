@@ -44,7 +44,8 @@ export class PieceView {
     }
     place(x: number, y: number, cellSize: number, alpha = 1) {
         put(this.node, x, y, cellSize / 100);
-        this.opacity.opacity = 255 * alpha;
+        const next = Math.round(255 * alpha);
+        if (this.opacity.opacity !== next) this.opacity.opacity = next;
     }
     hide() { this.node.active = false; }
 }

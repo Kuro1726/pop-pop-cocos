@@ -10,7 +10,9 @@ Drag blocks onto the board, fill a row or a column, and it blows up. Every line 
 There are no ads and no accounts, and two ways to play:
 
 - **6x6, for small children.** No reading and no losing. When nothing fits any more, the board blows itself up and play goes on.
-- **8x8, for everyone else.** Every move scores, several lines at once and combos multiply it, and the best score is kept. When nothing fits, the round is over, with one free continue.
+- **8x8, for everyone else.** Every move scores, several lines at once and combos multiply it, and the best score is kept. When nothing fits, the round is over, with one free continue. The board glows red when it is getting full, and three lights on its frame count the moves left to keep a combo.
+
+Both are picked on the title screen, and each keeps its own game in progress.
 
 ![Score, new best and the end of a round](docs/score.png)
 

@@ -1,5 +1,5 @@
 import { EventTouch, Input, input, Node, Sprite, sys } from 'cc';
-import { box, clamp, COLORS, hex, makeNode, opacityOf, picture, rand, smooth, U } from '../core/Kit';
+import { box, clamp, COLORS, hex, makeNode, opacityOf, paint, picture, rand, smooth, U } from '../core/Kit';
 import { Layout } from '../core/Layout';
 import { bestSpot, canMove, deal, fits, play, points, SHAPES } from '../core/Rules';
 import type { Move, Piece } from '../core/Rules';
@@ -208,6 +208,13 @@ export class GameScreen {
             this.combo = this.sinceClear <= COMBO_MOVES ? this.combo + 1 : 0;
             this.sinceClear = 0;
             this.explode(move);
+        } else if (this.combo > 0 && this.sinceClear === COMBO_MOVES) {
+            // The combo streak just went out: puff a little smoke along the top rim
+            this.combo = 0;
+            Sound.play('back', 0.4);
+            if (!Effects.gentle) {
+                for (let i = -1; i <= 1; i++) this.effects.smoke(i * 18 * U, Layout.boardY + 2 * U, 2, 0.45);
+            }
         }
         if (Save.keepsScore) this.score(move);
         if (data.tray.every(p => !p)) {
@@ -221,7 +228,10 @@ export class GameScreen {
     private dealIn(ms: number) {
         for (let i = 0; i < 3; i++) {
             this.appearAt[i] = Timeline.now + ms + i * 110;
-            Timeline.after(ms + i * 110, () => Sound.play(`deal${i}`));
+            Timeline.after(ms + i * 110, () => {
+                Sound.play(`deal${i}`);
+                if (!Effects.gentle) this.effects.add('ring', { x: Layout.slotX(i), y: Layout.slotY, color: '#ffffff', size: 12 * U, life: 320 });
+            });
         }
     }
 
@@ -340,7 +350,14 @@ export class GameScreen {
         Timeline.after(end + 100, () => { this.clearing = false; this.lastTouch = Timeline.now; });
     }
 
-    private checkPlayable() { this.playable = Save.data.tray.map(p => !!p && !!bestSpot(Save.data.board, Layout.n, SHAPES[p.shape])); }
+    private checkPlayable() {
+        const prev = this.playable;
+        this.playable = Save.data.tray.map((p, i) => {
+            const ok = !!p && !!bestSpot(Save.data.board, Layout.n, SHAPES[p.shape]);
+            if (p && prev[i] && !ok) this.wobbleAt[i] = Timeline.now;
+            return ok;
+        });
+    }
 
     private startHatch(ms: number) {
         if (this.hatching) return;
@@ -368,7 +385,9 @@ export class GameScreen {
         if (this.drag) this.followFinger(this.drag);
         const d = this.drag, held = d ? Save.data.tray[d.slot] : null;
         this.board.ghost = d && d.spot && held ? { piece: held, ...d.spot } : null;
-        this.board.fire = this.combo > 0 && this.sinceClear < COMBO_MOVES ? this.combo : 0;
+        const comboOn = this.combo > 0 && this.sinceClear < COMBO_MOVES;
+        this.board.fire = comboOn ? this.combo : 0;
+        this.board.fireLeft = comboOn ? COMBO_MOVES - this.sinceClear : 0;
         this.board.update();
         this.updateTray(now);
         this.updateDrag(d, held, dt);
@@ -381,9 +400,16 @@ export class GameScreen {
     private updateTray(now: number) {
         for (let i = 0; i < 3; i++) {
             const p = Save.data.tray[i], view = this.trayViews[i], k = (now - this.appearAt[i]) / 1000;
-            if (!p || k <= 0 || (this.drag && this.drag.slot === i)) { view.hide(); continue; }
+            const heldHere = !!this.drag && this.drag.slot === i;
+            if (!p || k <= 0 || heldHere) {
+                paint(this.slots[i], hex('#ffffff'), heldHere ? 64 : 84);
+                view.hide();
+                continue;
+            }
+            paint(this.slots[i], hex(this.playable[i] ? '#ffffff' : '#3a4a66'), this.playable[i] ? 118 : 72);
             const small = this.slotCell(p), back = this.returning.find(r => r.slot === i);
             let x = Layout.slotX(i), y = Layout.slotY, size = small * (k > 0.7 ? 1 : 1 - Math.exp(-k * 9) * Math.cos(k * 17));
+            if (k < 0.45 && !back) y -= 9 * U * Math.exp(-k * 12);
             const w = now - this.wobbleAt[i];
             if (w < 500) x += Math.sin(w / 24) * U * 2 * Math.exp(-w / 130);
             if (back) {
