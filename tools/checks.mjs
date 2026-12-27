@@ -68,6 +68,8 @@ check('turning the phone keeps everything on screen', await g.run('return M.play
 await g.run('M.parents.actions.reset()');
 check('starting over', await g.run('return Sv.data.friends===0&&Sv.data.size===8&&save().friends===0'));
 
+const blocked = await g.run('return blocked');
+check('the security policy blocks nothing the game needs', !blocked.length, blocked.join('\n'));
 check('no errors', !g.errors.length, g.errors.slice(0, 3).join('\n'));
 g.close();
 process.exit(results.every(Boolean) ? 0 : 1);

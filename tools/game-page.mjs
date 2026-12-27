@@ -1,6 +1,7 @@
 // Opens the web build in a headless browser and lets a test touch it the way a finger would.
 import { openBrowser, sleep } from './browser.mjs';
 
+/** Set GAME_URL to test a published copy instead of the local one. */
 export async function openGame(port, { width = 360, height = 780, scale = 2, mobile = true, save = null, query = '?lang=vi' } = {}) {
   const b = await openBrowser(port);
   await b.size(width, height, scale, mobile);
@@ -8,8 +9,8 @@ export async function openGame(port, { width = 360, height = 780, scale = 2, mob
     await b.send('Emulation.setTouchEmulationEnabled', { enabled: true });
     await b.send('Emulation.setUserAgentOverride', { userAgent: 'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36' });
   }
-  await b.send('Page.addScriptToEvaluateOnNewDocument', { source: save ? `if(!sessionStorage.seeded){sessionStorage.seeded=1;localStorage.setItem('poppop-cocos1',${JSON.stringify(JSON.stringify(save))})}` : '' });
-  await b.go('http://localhost:5198/' + query, 300);
+  await b.send('Page.addScriptToEvaluateOnNewDocument', { source: `window.blocked=[];addEventListener('securitypolicyviolation',e=>blocked.push(e.violatedDirective+' '+e.blockedURI));` + (save ? `if(!sessionStorage.seeded){sessionStorage.seeded=1;localStorage.setItem('poppop-cocos1',${JSON.stringify(JSON.stringify(save))})}` : '') });
+  await b.go((process.env.GAME_URL || 'http://localhost:5198/') + query, 300);
   await b.run(`const t=Date.now();while(Date.now()-t<30000){try{const cc=await System.import('cc');const m=cc.find('Canvas')?.getComponent('Main');if(m&&m.ready){window.M=m;window.cc=cc;return}}catch(e){}await new Promise(r=>setTimeout(r,100))}throw new Error('the game did not start')`);
   const helpers = `
     window.at=(n)=>{const v=cc.view.getVisibleSize(),p=n.worldPosition;return[p.x/v.width*innerWidth,(1-p.y/v.height)*innerHeight]};

@@ -3,6 +3,8 @@
 A block puzzle for children aged 4 to 6, made with **Cocos Creator 3.8.8** and **TypeScript**.
 Drag blocks onto the board, fill a row or a column, and it blows up. Every line gives a star, enough stars hatch an egg, and a new animal moves into the garden.
 
+**[Play it in the browser](https://kuro1726.github.io/pop-pop-cocos/)**
+
 ![Pop Pop! on a phone](docs/screens.png)
 
 There is no reading, no losing, no ads and no accounts. When nothing fits any more, the board blows itself up and play goes on.
@@ -38,8 +40,9 @@ node tests/rules.test.mjs      # rules and save data
 sh tools/build.sh              # web build into build/web-mobile
 node tools/serve.mjs           # http://localhost:5198
 node tools/autoplay.mjs 6 40   # plays for 40 seconds with real touches and checks every move
-node tools/checks.mjs            # parents' gate, two fingers, sound off, stuck board, break time, rotation
+node tools/checks.mjs          # parents' gate, two fingers, sound off, stuck board, break time, rotation
 node tools/screens.mjs 390 844 temp/screens
+sh tools/publish.sh            # puts the build on GitHub Pages
 ```
 
 ## Credits

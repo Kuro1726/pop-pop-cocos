@@ -11,6 +11,7 @@ import { Screen } from './Screen';
 type Setting = 'size' | 'sound' | 'music' | 'vibrate' | 'gentle' | 'restMinutes';
 const INK = '#4a3524', PAPER = '#fffaf0', SAND = '#f3e4c8', PICKED = '#ffd451', GREEN = '#2f9e5f';
 const HOME_PAGE = 'https://github.com/Kuro1726';
+const hostedOnGitHub = sys.isBrowser && /\.github\.io$/.test(location.hostname);
 const WIDTH = 356, PAD = 20;
 
 /** Settings and information for parents. Laid out in CSS pixels, so text keeps a readable size on every screen. */
@@ -125,7 +126,7 @@ export class ParentPanel extends Screen {
         this.choice(T.rest, 'restMinutes', [[0, T.none], [15, T.min15], [30, T.min30]]);
         this.paragraph(T.restNote, 13.5, false, 6);
         this.section('how', T.how, () => this.paragraph(T.howText, 14.5, false, 0));
-        this.section('privacy', T.privacy, () => this.paragraph(T.privacyText, 14.5, false, 0));
+        this.section('privacy', T.privacy, () => this.paragraph(T.privacyText + (hostedOnGitHub ? `\n\n${T.webNote}` : ''), 14.5, false, 0));
         this.section('feedback', T.feedback, () => {
             this.wideButton('github.com/Kuro1726', '#1a5fb4', () => sys.openURL(HOME_PAGE));
             this.wideButton(T.copy, INK, l => this.copyErrors(l));
