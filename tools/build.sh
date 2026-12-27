@@ -6,5 +6,9 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd -W 2>/dev/null || pwd)"
 code=$?
 # Creator reports success as 36
 [ $code -eq 36 ] && code=0
-echo "build exit $code"; grep -iE "\[(error|Error)\]|SyntaxError: C.*assets|error:.*assets" "$ROOT/temp/build.log" | head -10
+echo "build # Creator names the page after the engine
+[ $code -eq 0 ] && sed -i 's#<title>.*</title>#<title>Pop Pop!</title>#' "$ROOT/build/web-mobile/index.html"
+exit $code"; grep -iE "\[(error|Error)\]|SyntaxError: C.*assets|error:.*assets" "$ROOT/temp/build.log" | head -10
+# Creator names the page after the engine
+[ $code -eq 0 ] && sed -i 's#<title>.*</title>#<title>Pop Pop!</title>#' "$ROOT/build/web-mobile/index.html"
 exit $code
