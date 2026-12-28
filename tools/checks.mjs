@@ -73,17 +73,15 @@ await g.run('Sv.data.board=Sv.data.board.map(()=>0);Sv.data.tray=[{shape:0,color
 check('a lost combo brings the music home', (await music()).join() === 'music,true', (await music()).join());
 await g.sleep(1500);
 
-// Children laugh at successes, but not all the time
-const laugh = kind => g.run(`Snd.lastLaugh='';Snd.laugh('${kind}');return Snd.lastLaugh`);
-await g.run('Sv.data.stars=0;M.hud.starsShown=0;Snd.laughedAt=-1e9;Snd.lastLaugh=""');
-check('every laugh is there', await g.run('return ["giggle0","giggle1","giggle2","laugh0","laugh1","joy"].every(n=>Snd.clips[n])'));
-await g.run('Sv.data.board=Array.from({length:36},(_,k)=>(k%6===5&&k>5)||k<5?1:k===20||k===26?3:0);Sv.data.tray=[{shape:0,color:5},{shape:5,color:1},{shape:3,color:2}];M.play.combo=0;M.play.sinceClear=9;M.play.checkPlayable();M.play.place(0,5,0,0,0)'); await g.sleep(1100);
-check('the laugh waits for the shout to end', await g.run('return Snd.lastLaugh===""'));
-await g.sleep(1100);
-check('two lines at once make a child laugh', await g.run('return /^laugh/.test(Snd.lastLaugh)&&Snd.laughter.playing'), await g.run('return Snd.lastLaugh'));
-check('the next one keeps its distance, a big moment does not', await laugh('giggle') === '' && await laugh('joy') === 'joy');
-await g.run('Sv.data.sound=1;Snd.laughedAt=-1e9');
-check('no voice means no laughing either', await laugh('joy') === '');
+// The baby only laughs at the rare big moments, not at clears
+const laugh = () => g.run("Snd.lastLaugh='';Snd.laugh();return Snd.lastLaugh");
+await g.run('Sv.data.stars=0;M.hud.starsShown=0;Snd.lastLaugh=""');
+check('both laughs are there', await g.run('return ["joy0","joy1"].every(n=>Snd.clips[n])'));
+await g.run('Sv.data.board=Array.from({length:36},(_,k)=>(k%6===5&&k>5)||k<5?1:k===20||k===26?3:0);Sv.data.tray=[{shape:0,color:5},{shape:5,color:1},{shape:3,color:2}];M.play.combo=0;M.play.sinceClear=9;M.play.checkPlayable();M.play.place(0,5,0,0,0)'); await g.sleep(2200);
+check('clearing two lines does not bring a laugh', await g.run('return Snd.lastLaugh===""'), await g.run('return Snd.lastLaugh'));
+check('a big moment does', /^joy/.test(await laugh()) && await g.run('return Snd.laughter.playing'));
+await g.run('Sv.data.sound=1');
+check('no voice means no laughing either', await laugh() === '');
 await g.run('Sv.data.sound=2;Sv.data.stars=0;M.hud.starsShown=0'); await g.sleep(1200);
 
 // Board size, stuck board, break time, starting over
