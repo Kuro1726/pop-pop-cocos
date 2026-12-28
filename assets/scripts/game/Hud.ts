@@ -69,6 +69,57 @@ class Plate {
     }
 }
 
+/** The adventure's task, in place of the nest: the number of the level and the gems still to collect. */
+class Goals {
+    readonly node: Node;
+    private title: Label;
+    private parts: { icon: Sprite; count: Label; done: Sprite }[] = [];
+    private shown: number[] = [];
+
+    constructor(parent: Node, openMap: () => void) {
+        this.node = makeNode(parent, 'goals');
+        this.node.getComponent(UITransform)!.setContentSize(60 * U, 34 * U);
+        box(this.node, 60 * U, 34 * U, 7 * U, hex('#ffffff'), 225);
+        this.title = text(this.node, '', 6.2 * U, hex('#8a5a1c'));
+        this.title.node.setPosition(0, 11.4 * U);
+        for (let i = 0; i < 3; i++) {
+            const icon = picture(this.node, `gem${i + 1}`, 14 * U), count = text(this.node, '', 7.4 * U, hex('#4a3524')), done = picture(this.node, 'done', 9 * U);
+            this.parts.push({ icon, count, done });
+        }
+        onTap(this.node, openMap);
+    }
+    /** Shows a level as it stands, without any flying gems. */
+    refresh() {
+        const { goal } = Save.level;
+        this.title.string = `${T.level} ${Save.data.level + 1}`;
+        this.parts.forEach((p, i) => {
+            const on = i < goal.length;
+            p.icon.node.active = p.count.node.active = p.done.node.active = on;
+            if (!on) return;
+            const x = this.x(i);
+            p.icon.node.setPosition(x, 0.8 * U);
+            p.count.node.setPosition(x, -10.6 * U);
+            p.done.node.setPosition(x, -10.6 * U);
+            this.show(i, Save.data.got[i] || 0);
+        });
+    }
+    x(i: number) { return (i - (Save.level.goal.length - 1) / 2) * 18 * U; }
+    show(i: number, got: number) {
+        const left = Math.max(0, Save.level.goal[i] - got), p = this.parts[i];
+        this.shown[i] = got;
+        p.count.string = String(left);
+        p.count.node.active = left > 0;
+        p.done.node.active = !left;
+    }
+    /** One gem arrives. */
+    arrive(i: number, got: number) {
+        this.show(i, Math.max(got, this.shown[i] || 0));
+        const n = this.parts[i].icon.node;
+        Tween.stopAllByTarget(n);
+        tween(n).to(0.07, { scale: new Vec3(1.3, 1.3, 1) }, { easing: 'sineOut' }).to(0.2, { scale: new Vec3(1, 1, 1) }, { easing: 'backOut' }).start();
+    }
+}
+
 /** Nest, egg, the star row and the round buttons, with the two newest friends (6x6) or the score (8x8) beside the nest. */
 export class Hud {
     readonly node: Node;
@@ -85,6 +136,7 @@ export class Hud {
     private stars: Sprite[] = [];
     private score: Plate;
     private best: Plate;
+    private goals: Goals;
     /** The score on screen, which runs up to the real one. */
     private counted = Save.data.score;
     private lastMilestone = Math.floor(Save.data.score / 1000);
@@ -96,7 +148,7 @@ export class Hud {
     private badge: Sprite;
     private count: Label;
 
-    constructor(parent: Node, buttons: Node, openGarden: () => void) {
+    constructor(parent: Node, buttons: Node, openGarden: () => void, openMap: () => void) {
         this.node = makeNode(parent, 'hud');
         this.nest = picture(this.node, 'nest', 46 * U);
         for (let i = 0; i < 2; i++) {
@@ -106,6 +158,7 @@ export class Hud {
         }
         this.score = new Plate(this.node, false);
         this.best = new Plate(this.node, true);
+        this.goals = new Goals(this.node, openMap);
         this.eggPivot = makeNode(this.node, 'eggPivot');
         this.eggGlow = picture(this.eggPivot, 'glow', 40 * U);
         this.eggGlow.node.setPosition(0, 0.42 * 30 * U);
@@ -146,6 +199,7 @@ export class Hud {
         const plateY = top - Math.max(31 * U, 12 * U + big);
         this.score.node.setPosition(left + 14.5 * U, plateY);
         this.best.node.setPosition(left + 85.5 * U, plateY);
+        this.goals.node.setPosition(left + 50 * U, top - 25 * U);
         this.garden.setScale(big / 112, big / 112);
         this.garden.setPosition(left + 3 * U + big / 2, top - 3 * U - big / 2);
         this.gear.setScale(small / 112, small / 112);
@@ -153,7 +207,10 @@ export class Hud {
         this.refresh();
     }
     refresh() {
-        const hatched = Save.data.friends, need = starsNeeded(), scored = Save.keepsScore;
+        const hatched = Save.data.friends, need = starsNeeded(), scored = Save.keepsScore, adventure = Save.adventure;
+        this.goals.node.active = adventure;
+        this.nest.node.active = this.eggPivot.active = !adventure;
+        if (adventure) this.goals.refresh();
         this.score.node.active = this.best.node.active = scored;
         if (Save.data.score < this.counted) {
             this.counted = Save.data.score;
@@ -163,9 +220,9 @@ export class Hud {
         }
         this.showScore();
         this.egg.set(hatched, Math.min(3, Math.floor(this.starsShown / need * 3.5)));
-        this.pals.forEach((p, i) => { p.pivot.active = hatched > i && !scored; if (hatched > i) p.sprite.spriteFrame = Art.frame(friendFrame(hatched - 1 - i)); });
+        this.pals.forEach((p, i) => { p.pivot.active = hatched > i && !scored && !adventure; if (hatched > i) p.sprite.spriteFrame = Art.frame(friendFrame(hatched - 1 - i)); });
         this.stars.forEach((s, i) => {
-            s.node.active = i < need;
+            s.node.active = i < need && !adventure;
             s.node.setPosition(this.starX(i), this.starY);
             s.spriteFrame = Art.frame(i < this.starsShown ? 'starFull' : 'starEmpty');
             paint(s, hex('#ffffff'), i < this.starsShown ? 255 : 160);
@@ -178,6 +235,11 @@ export class Hud {
     }
     starX(i: number) { const n = starsNeeded(); return Layout.left + (50 + (clamp(i, 0, n - 1) - (n - 1) / 2) * 8) * U; }
     get starY() { return Layout.top - 45.2 * U; }
+
+    /** Where a gem of this kind is counted. */
+    gemSpot(kind: number) { const p = this.goals.node.position; return { x: p.x + this.goals.x(kind), y: p.y + 0.8 * U }; }
+    readonly gemSize = 14 * U;
+    showGems(kind: number, got: number) { this.goals.arrive(kind, got); }
 
     private showScore() {
         const d = Save.data, n = Math.round(this.counted), rolling = this.counted < d.score - 0.5;

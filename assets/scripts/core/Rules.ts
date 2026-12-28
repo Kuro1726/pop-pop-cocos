@@ -1,6 +1,7 @@
 /**
  * Game rules with no engine imports, so they run in Node for testing.
- * A board is a flat array: 0 is empty, 1..6 is a colour.
+ * A board is a flat array: 0 is empty, 1..6 is a colour. In the adventure a tile can hold a gem: 10 more for
+ * the first kind, 20 for the second, 30 for the third.
  */
 export interface Shape {
     cells: [number, number][];
@@ -10,7 +11,15 @@ export interface Shape {
     weight6: number;
     weight8: number;
 }
-export interface Piece { shape: number; color: number }
+export interface Piece {
+    shape: number;
+    color: number;
+    /** Kind of gem it carries, 1 to 3, and in which of its cells. */
+    gem?: number;
+    at?: number;
+}
+export const colorOf = (cell: number) => cell % 10;
+export const gemOf = (cell: number) => Math.floor(cell / 10);
 export type Tray = (Piece | null)[];
 export interface Spot { x: number; y: number; score: number; lines: number }
 export interface Move {
@@ -18,7 +27,8 @@ export interface Move {
     placed: number[];
     lines: number[][];
     cleared: number[];
-    clearedColors: number[];
+    /** What was in the cleared cells, gems included. */
+    clearedTiles: number[];
 }
 
 const SHAPE_TABLE: [string, number, number][] = [
@@ -54,16 +64,16 @@ export function fullLines(board: number[], n: number): number[][] {
 }
 
 /** Places a shape and clears full lines. The input board is left untouched. */
-export function play(board: number[], n: number, s: Shape, x: number, y: number, color: number): Move {
+export function play(board: number[], n: number, s: Shape, x: number, y: number, color: number, gem = 0, at = 0): Move {
     const next = board.slice();
     const placed = s.cells.map(([i, j]) => (y + j) * n + x + i);
-    placed.forEach(k => { next[k] = color; });
+    placed.forEach((k, i) => { next[k] = color + (gem && i === at ? gem * 10 : 0); });
     const lines = fullLines(next, n);
     const cleared: number[] = [];
     lines.forEach(line => line.forEach(k => { if (cleared.indexOf(k) < 0) cleared.push(k); }));
-    const clearedColors = cleared.map(k => next[k]);
+    const clearedTiles = cleared.map(k => next[k]);
     cleared.forEach(k => { next[k] = 0; });
-    return { board: next, placed, lines, cleared, clearedColors };
+    return { board: next, placed, lines, cleared, clearedTiles };
 }
 
 /**
@@ -74,16 +84,27 @@ export function points(cells: number, lines: number, combo: number, emptied: boo
     return cells * 5 + 50 * lines * (lines + 1) * (combo + 1) + (emptied && lines ? 500 : 0);
 }
 
-/** Best place for a shape: clearing lines first, then the snuggest fit. */
+/** Best place for a shape: clearing lines first, then the snuggest fit. Runs thousands of times per deal, so it makes no copies. */
 export function bestSpot(board: number[], n: number, s: Shape): Spot | null {
+    const rows: number[] = [], columns: number[] = [], wide: number[] = [], tall: number[] = [];
+    for (let i = 0; i < n; i++) {
+        rows.push(0); columns.push(0);
+        for (let j = 0; j < n; j++) { if (board[i * n + j]) rows[i]++; if (board[j * n + i]) columns[i]++; }
+        wide.push(0); tall.push(0);
+    }
+    for (const [i, j] of s.cells) { wide[j]++; tall[i]++; }
     let best: Spot | null = null;
     for (let y = 0; y <= n - s.h; y++) for (let x = 0; x <= n - s.w; x++) {
         if (!fits(board, n, s, x, y)) continue;
-        const lines = play(board, n, s, x, y, 1).lines.length;
-        let touching = 0;
-        for (const [i, j] of s.cells) for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-            const u = x + i + dx, v = y + j + dy;
-            if (u < 0 || v < 0 || u >= n || v >= n || board[v * n + u]) touching++;
+        let lines = 0, touching = 0;
+        for (let j = 0; j < s.h; j++) if (rows[y + j] + wide[j] === n) lines++;
+        for (let i = 0; i < s.w; i++) if (columns[x + i] + tall[i] === n) lines++;
+        for (const [i, j] of s.cells) {
+            const u = x + i, v = y + j, k = v * n + u;
+            if (u + 1 >= n || board[k + 1]) touching++;
+            if (u < 1 || board[k - 1]) touching++;
+            if (v + 1 >= n || board[k + n]) touching++;
+            if (v < 1 || board[k - n]) touching++;
         }
         const score = lines * 100 + touching;
         if (!best || score > best.score) best = { x, y, score, lines };
@@ -95,34 +116,64 @@ export function canMove(board: number[], n: number, tray: Tray): boolean {
     return tray.some(p => !!p && !!bestSpot(board, n, SHAPES[p.shape]));
 }
 
+/** What the dealer knows about the game so far. */
+export interface Mood {
+    /** Moves left before the running combo goes out. 0 when none is running. */
+    comboMoves?: number;
+    /** 0 to 1: how often the dealer picks the kindest of many trays instead of the first fair one. */
+    help?: number;
+}
+const TRIES = 40;
+/** With few tiles left it searches harder, for a way to empty the board. */
+const TRIES_NEARLY_EMPTY = 90;
+
+/** How much fun a tray can be, when played well from the first piece to the last. Null when the pieces do not all fit. */
+function promise(board: number[], n: number, three: number[], comboMoves: number): { value: number; lines: number } | null {
+    let b = board, lines = 0, value = 0;
+    for (let i = 0; i < 3; i++) {
+        const s = SHAPES[three[i]], spot = bestSpot(b, n, s);
+        if (!spot) return null;
+        const move = play(b, n, s, spot.x, spot.y, 1), cleared = move.lines.length;
+        b = move.board;
+        if (!cleared) continue;
+        lines += cleared;
+        value += 3 + (cleared - 1) * 4;
+        // Keeps a running combo alive
+        if (comboMoves && lines === cleared && i < comboMoves) value += 5;
+        if (b.every(v => !v)) value += 25;
+    }
+    // A crowded board needs room more than it needs fireworks
+    const filled = b.reduce((sum, v) => sum + (v ? 1 : 0), 0) / b.length;
+    return { value: value - filled * filled * 30, lines };
+}
+
 /**
- * Deals three pieces that can always all be placed, and that usually allow a clear.
- * A small child should see a blast often and never get stuck by bad luck.
+ * Deals three pieces that can always all be placed. Most of the time it looks at many trays and hands out a good one:
+ * one that keeps the combo going, clears several lines, makes room on a crowded board or empties it.
+ * The player still has to find the moves, so the credit is theirs.
  */
-export function deal(board: number[], n: number, random: () => number = Math.random): Tray {
+export function deal(board: number[], n: number, random: () => number = Math.random, mood: Mood = {}): Tray {
     const weights = SHAPES.map(s => (n <= 6 ? s.weight6 : s.weight8));
     const total = weights.reduce((a, b) => a + b, 0);
     const pick = () => { let r = random() * total, i = 0; while ((r -= weights[i]) >= 0) i++; return i; };
-    const wantClear = random() < (n <= 6 ? 0.9 : 0.6);
-    let chosen: number[] | null = null;
-    for (let tries = 0; tries < 40; tries++) {
+    const help = mood.help === undefined ? (n <= 6 ? 0.9 : 0.7) : mood.help, kind = random() < help;
+    const filled = board.filter(v => v).length, most = filled && filled <= n * 1.6 ? TRIES_NEARLY_EMPTY : TRIES;
+    let chosen: number[] | null = null, best = -Infinity;
+    for (let tries = 0; tries < most; tries++) {
         const three = [pick(), pick(), pick()];
         if (three[0] === three[1] && three[1] === three[2]) continue;
-        let b = board, lines = 0, ok = true;
-        for (const shape of three) {
-            const spot = bestSpot(b, n, SHAPES[shape]);
-            if (!spot) { ok = false; break; }
-            const move = play(b, n, SHAPES[shape], spot.x, spot.y, 1);
-            b = move.board;
-            lines += move.lines.length;
-        }
-        if (!ok) continue;
-        chosen = chosen || three;
-        if (lines || !wantClear) { chosen = three; break; }
+        const found = promise(board, n, three, mood.comboMoves || 0);
+        if (!found) continue;
+        // A little luck in the choice, so that trays stay varied
+        const value = found.value + random() * 4;
+        if (value > best) { best = value; chosen = three; }
+        if (!kind) break;
     }
     const colors = [1, 2, 3, 4, 5, 6];
     return (chosen || [0, 0, 0]).map(shape => ({ shape, color: colors.splice(Math.floor(random() * colors.length), 1)[0] }));
 }
+/** On the 8x8 board the dealer is generous at first and slowly lets go, so that a round has an end. */
+export const helpFor = (score: number) => Math.max(0.35, 0.85 - score / 40000);
 
 /** The first board is two cells short of a full row, so the very first drag ends in a blast. */
 export function firstBoard(n: number): { board: number[]; tray: Tray } {

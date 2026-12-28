@@ -1,9 +1,10 @@
 import { Node, tween, Tween, UITransform, Vec3 } from 'cc';
 import { box, clamp, crown, FRIENDS, friendFrame, hex, makeNode, onTap, opacityOf, paint, picture, text, U } from '../core/Kit';
 import { Layout } from '../core/Layout';
-import { Save } from '../core/Save';
+import { LEVELS } from '../core/Levels';
+import { ADVENTURE, EASY, Save, SCORED } from '../core/Save';
 import { Sound } from '../core/Sound';
-import { formatNumber } from '../core/Text';
+import { formatNumber, T } from '../core/Text';
 import { Effects } from '../game/Effects';
 import { hop } from '../game/Hud';
 import { Screen } from './Screen';
@@ -11,15 +12,15 @@ import { Screen } from './Screen';
 /** POP POP! falls in letter by letter, friends bounce, one big button. No reading needed. */
 export class TitleScreen extends Screen {
     private leaving = false;
-    private picked: { size: number; on: Node; off: Node }[] = [];
+    private picked: { mode: number; on: Node; off: Node }[] = [];
 
-    constructor(parent: Node, private effects: Effects, private onPlay: () => void, private onSize: (size: number) => void) { super(parent, 'title'); }
+    constructor(parent: Node, private effects: Effects, private onPlay: () => void, private onMode: (mode: number) => void) { super(parent, 'title'); }
 
     open() { this.leaving = false; this.appear(0); }
 
     protected build() {
         const { width, height, pixel } = Layout, wide = width > height * 1.15, calm = Effects.gentle;
-        let playX = 0, playY: number, playSize: number, choiceY: number, choiceW = 36 * U, choiceH = Math.max(15 * U, 48 * pixel);
+        let playX = 0, playY: number, playSize: number, choiceY: number, choiceW = 30 * U, choiceH = Math.max(15 * U, 48 * pixel);
 
         if (wide) {
             // Wide/landscape stage: logo and friends on the left, the play button and the board choice on the right
@@ -61,38 +62,42 @@ export class TitleScreen extends Screen {
         onTap(button, () => this.play(playX, playY));
 
         this.picked = [];
-        [6, 8].forEach((size, i) => {
-            this.buildChoice(size, playX + (i - 0.5) * (choiceW + 4 * U), choiceY, choiceW, choiceH);
+        [EASY, ADVENTURE, SCORED].forEach((mode, i) => {
+            this.buildChoice(mode, playX + (i - 1) * (choiceW + 2.5 * U), choiceY, choiceW, choiceH);
         });
-        this.showSize();
+        this.showMode();
     }
 
-    /** One of the two boards to pick from: smiling tiles for the easy one, the crown and the best score for the other. */
-    private buildChoice(size: number, x: number, y: number, w: number, h: number) {
-        const n = makeNode(this.node, `size${size}`, x, y), k = h / (15 * U), radius = 4.5 * U * k;
+    /** One of the ways to play: smiling tiles for the easy board, gems and the level for the adventure, the crown and the best score for the scored board. */
+    private buildChoice(mode: number, x: number, y: number, w: number, h: number) {
+        const n = makeNode(this.node, `mode${mode}`, x, y), k = Math.min(h / (15 * U), 1.25), radius = 4.5 * U * k;
         n.getComponent(UITransform)!.setContentSize(w, h);
         const off = makeNode(n, 'off'), on = makeNode(n, 'on');
         box(off, w, h, radius, hex('#ffffff'), 150);
         box(on, w, h, radius, hex('#b56f16')).node.setPosition(0, -0.8 * U);
         box(on, w, h, radius, hex('#ffd452'));
-        text(n, `${size}×${size}`, 6 * U * k, hex('#4a3524')).node.setPosition(0, 2.9 * U * k);
+        text(n, mode === ADVENTURE ? T.adventure : `${mode}×${mode}`, 6 * U * k, hex('#4a3524')).node.setPosition(0, 2.9 * U * k);
         const low = -3.6 * U * k;
-        if (size === 6) [1, 3, 4].forEach((c, i) => picture(n, `tile${c}b`, 5.4 * U * k).node.setPosition((i - 1) * 5.8 * U * k, low));
+        if (mode === ADVENTURE) {
+            const done = Save.data.levelStars.filter(s => s > 0).length;
+            picture(n, 'gem1', 7 * U * k).node.setPosition(-6 * U * k, low);
+            text(n, `${done}/${LEVELS.length}`, 4.4 * U * k, hex('#7a4a12')).node.setPosition(3.6 * U * k, low);
+        } else if (mode === EASY) [1, 3, 4].forEach((c, i) => picture(n, `tile${c}b`, 5.4 * U * k).node.setPosition((i - 1) * 5.8 * U * k, low));
         else {
             const best = Save.data.best ? formatNumber(Save.data.best) : '', half = best.length * 1.2 * U * k;
             crown(n, 5 * U * k).setPosition(best ? -half - 0.6 * U * k : 0, low);
             if (best) text(n, best, 4.2 * U * k, hex('#7a4a12')).node.setPosition(2.9 * U * k, low);
         }
-        this.picked.push({ size, on, off });
+        this.picked.push({ mode, on, off });
         onTap(n, () => {
-            if (this.leaving || Save.data.size === size) return;
+            if (this.leaving || Save.data.mode === mode) return;
             Sound.play('place3');
             Sound.vibrate(20);
-            this.onSize(size);
-            this.showSize();
+            this.onMode(mode);
+            this.showMode();
         });
     }
-    showSize() { this.picked.forEach(p => { p.on.active = Save.data.size === p.size; p.off.active = !p.on.active; }); }
+    showMode() { this.picked.forEach(p => { p.on.active = Save.data.mode === p.mode; p.off.active = !p.on.active; }); }
 
     /** The newest friend stands in the middle. Places without a hatched friend go to the ones still to come. */
     private buildFriends(spots: number[][], palW: number) {

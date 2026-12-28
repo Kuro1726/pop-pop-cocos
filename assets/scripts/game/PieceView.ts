@@ -8,6 +8,7 @@ export class PieceView {
     readonly node: Node;
     private tiles: Sprite[] = [];
     private shadows: Sprite[] = [];
+    private gem: Sprite | null = null;
     private shown = '';
     private opacity: UIOpacity;
 
@@ -17,7 +18,7 @@ export class PieceView {
         this.node.active = false;
     }
     show(piece: Piece, awake: boolean) {
-        const key = `${piece.shape}/${piece.color}/${awake}`;
+        const key = `${piece.shape}/${piece.color}/${awake}/${piece.gem || 0}/${piece.at || 0}`;
         this.node.active = true;
         if (key === this.shown) return;
         this.shown = key;
@@ -41,6 +42,13 @@ export class PieceView {
             t.node.setPosition(x, y);
             if (this.shadow) this.shadows[i].node.setPosition(x, y - 16);
         });
+        if (this.gem) this.gem.node.active = !!piece.gem;
+        if (!piece.gem) return;
+        if (!this.gem) this.gem = picture(this.node, 'gem1', 74);
+        const cell = s.cells[piece.at || 0];
+        this.gem.spriteFrame = Art.frame(`gem${piece.gem}`);
+        this.gem.node.setSiblingIndex(this.node.children.length - 1);
+        this.gem.node.setPosition((cell[0] - s.w / 2 + 0.5) * 100, -(cell[1] - s.h / 2 + 0.5) * 100);
     }
     place(x: number, y: number, cellSize: number, alpha = 1) {
         put(this.node, x, y, cellSize / 100);

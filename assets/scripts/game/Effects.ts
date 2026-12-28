@@ -117,28 +117,32 @@ export class Effects {
         }
     }
 
-    /** The main blast. `push` moves the tiles that are still on the board. */
+    /**
+     * The main blast. One plain line (power 1) is a single punch. Follow-up explosions, fireworks and smoke join in
+     * with every step up to 5, so that a long combo has somewhere to grow to. `push` moves the tiles that are still on the board.
+     */
     blast(x: number, y: number, power: number, points: Point[], push: (x: number, y: number, power: number) => void) {
         const o = Layout.cell, calm = Effects.gentle, now = Timeline.now;
         if (!calm) {
             // Flashes are kept apart: a rapid series is unpleasant for small children
-            if (now - this.lastFlash > 900) { this.flashNow = { t: now, alpha: 0.42 + power * 0.04 }; this.lastFlash = now; }
-            this.shake(2.6 + power * 0.7, 620 + power * 70);
-            this.slowUntil = now + 85;
+            if (now - this.lastFlash > 900) { this.flashNow = { t: now, alpha: 0.2 + power * 0.085 }; this.lastFlash = now; }
+            this.shake(1.6 + power * 0.9, 380 + power * 118);
+            this.slowUntil = now + 45 + power * 10;
         }
         push(x, y, power);
         this.add('rays', { x, y, size: Layout.height * 2, life: 520, angle: rand(0, 6) });
         this.add('glow', { x, y, size: o * (9 + power * 1.6), life: 460 });
         this.add('ring', { x, y, size: o * (6 + power), life: 520 });
         this.add('ring', { x, y, size: o * (4.5 + power), life: 700, color: '#ffd43a' });
-        this.smoke(x, y, calm ? 4 : 14 + power * 3, 1);
+        this.smoke(x, y, calm ? 4 : 6 + power * 5, 1);
         // A few tiles fly straight at the player
-        for (let i = 0; i < (calm ? 0 : 3 + power * 1.5); i++) {
+        for (let i = 0; i < (calm ? 0 : power * 2.1); i++) {
             const p = pickOne(points), a = rand(0, 6.3), v = Math.min(Layout.width, 100 * U) * 0.75;
             this.add('fly', { x: p.x, y: p.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, frame: `tile${p.color}b`, size: o * rand(2.4, 4), life: rand(620, 880), delay: i * 35, angle: rand(0, 6), spin: rand(-6, 6) });
         }
         // Follow-up explosions
-        [130, 250, 380].slice(0, calm ? 1 : 3).forEach(ms => Timeline.after(ms, () => {
+        const step = Math.round(power);
+        [130, 250, 380].slice(0, calm ? Math.min(1, step - 1) : step - 1).forEach(ms => Timeline.after(ms, () => {
             const p = pickOne(points), X = p.x + rand(-0.5, 0.5) * o, Y = p.y + rand(-0.5, 0.5) * o;
             this.shake(1.5 + power * 0.4, 380);
             push(X, Y, 0.6);
@@ -150,8 +154,8 @@ export class Effects {
                 this.add('drop', { x: X, y: Y, vx: Math.cos(a) * v, vy: Math.sin(a) * v + o * 5, color: FIRE[j % 3], size: o * rand(0.16, 0.4), life: rand(600, 1000) });
             }
         }));
-        for (let i = 0; i < (calm ? 1 : 2 + Math.floor(power)); i++) Timeline.after(430 + i * 170, () => this.firework(i));
-        Sound.vibrate([130, 25, 80, 25, 60 + power * 30]);
+        for (let i = 0; i < (calm ? Math.min(1, step - 1) : (step - 1) * 1.75); i++) Timeline.after(430 + i * 170, () => this.firework(i));
+        Sound.vibrate(step > 1 ? [130, 25, 80, 25, 60 + power * 30] : 90);
     }
 
     firework(i: number) {

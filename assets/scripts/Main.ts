@@ -11,10 +11,12 @@ import { GameScreen } from './game/GameScreen';
 import { Hud } from './game/Hud';
 import { GardenScreen } from './screens/GardenScreen';
 import { HatchScreen } from './screens/HatchScreen';
+import { LevelsScreen } from './screens/LevelsScreen';
 import { ParentPanel } from './screens/ParentPanel';
 import { RoundScreen } from './screens/RoundScreen';
 import { SleepScreen } from './screens/SleepScreen';
 import { TitleScreen } from './screens/TitleScreen';
+import { WinScreen } from './screens/WinScreen';
 
 const { ccclass } = _decorator;
 const HOLD_FOR_PARENTS = 0.9;
@@ -33,6 +35,8 @@ export class Main extends Component {
     private title!: TitleScreen;
     private hatch!: HatchScreen;
     private round!: RoundScreen;
+    private win!: WinScreen;
+    private levels!: LevelsScreen;
     private garden!: GardenScreen;
     private parents!: ParentPanel;
     private sleep!: SleepScreen;
@@ -80,7 +84,7 @@ export class Main extends Component {
         this.placeScenery();
         this.hud.layout();
         this.play.layout();
-        for (const s of [this.title, this.garden, this.parents, this.sleep, this.hatch, this.round]) if (s.isOpen) s.rebuild();
+        for (const s of [this.title, this.garden, this.parents, this.sleep, this.hatch, this.round, this.win, this.levels]) if (s.isOpen) s.rebuild();
     };
 
     private showLoading(): Node {
@@ -101,19 +105,30 @@ export class Main extends Component {
         for (const [x, y, size] of [[0.06, 0.09, 1], [0.86, 0.16, 0.75], [0.52, 0.065, 0.55]]) this.clouds.push({ node: picture(this.world, 'cloud', 300 * size).node, x, y, size });
         const table = makeNode(this.world, 'table'), buttons = makeNode(this.world, 'buttons'), screens = makeNode(this.world, 'screens'), fx = makeNode(this.world, 'fx');
         this.effects = new Effects(this.world, fx, this.node);
-        this.hud = new Hud(table, buttons, () => this.openGarden());
-        this.play = new GameScreen(table, this.hud, this.effects, fx, () => this.hatch.open(), () => this.round.open());
-        this.title = new TitleScreen(screens, this.effects, () => this.startPlaying(), size => { Save.switchTo(size); this.play.showBoard(); });
+        this.hud = new Hud(table, buttons, () => this.openGarden(), () => this.openLevels());
+        this.play = new GameScreen(table, this.hud, this.effects, fx, () => this.hatch.open(), () => this.round.open(), () => this.win.open());
+        this.title = new TitleScreen(screens, this.effects, () => this.startPlaying(), mode => { Save.switchTo(mode); this.play.showBoard(); });
         this.garden = new GardenScreen(screens, this.effects, () => this.play.resume());
         this.sleep = new SleepScreen(screens, () => this.wakeUp());
         this.hatch = new HatchScreen(screens, this.effects, this.hud.garden, () => { this.placeScenery(); this.play.hatchDone(); });
         this.round = new RoundScreen(screens, this.effects, () => this.play.continueRound(), () => this.play.newRound());
+        this.win = new WinScreen(screens, this.effects, () => {
+            Save.finishLevel();
+            this.play.showBoard();
+            // After the last level there is no next one: show them all
+            if (Save.data.level) this.play.resume(); else this.levels.open();
+        }, () => { Save.finishLevel(); this.play.showBoard(); this.levels.open(); });
+        this.levels = new LevelsScreen(screens, level => {
+            // Going back to the level in play keeps it as it is
+            if (level !== Save.data.level) { Save.openLevel(level); this.play.showBoard(); }
+            this.play.resume();
+        }, () => this.play.resume());
         this.toast = this.buildToast(screens);
         // The gear also shows on the title screen, so it sits above it
         this.hud.gear.parent = screens;
         this.parents = new ParentPanel(screens, {
             changed: key => {
-                if (key === 'size') { this.play.showBoard(); if (this.title.isOpen) this.title.showSize(); }
+                if (key === 'mode') { this.play.showBoard(); if (this.title.isOpen) this.title.showMode(); }
                 if (key === 'restMinutes') Save.data.playedMs = 0;
                 if (key === 'vibrate') Sound.vibrate(60);
                 Sound.applySettings();
@@ -162,6 +177,11 @@ export class Main extends Component {
         Sound.play('tap');
         this.garden.open();
     }
+    private openLevels() {
+        if (!this.play.active) return;
+        Sound.play('tap');
+        this.levels.open();
+    }
     private fallAsleep() { Sound.applySettings(false); this.sleep.open(); }
     private wakeUp() {
         Save.data.playedMs = Save.data.sleepUntil = 0;
@@ -190,14 +210,15 @@ export class Main extends Component {
         if (e.keyCode !== KeyCode.ESCAPE && e.keyCode !== KeyCode.MOBILE_BACK) return;
         if (this.parents.isOpen) this.parents.leave();
         else if (this.garden.isOpen) this.garden.leave();
-        else if (!this.hatch.isOpen && !this.round.isOpen && !this.sleep.isOpen && !this.title.isOpen) this.title.open();
+        else if (this.levels.isOpen) this.levels.leave();
+        else if (!this.hatch.isOpen && !this.round.isOpen && !this.win.isOpen && !this.sleep.isOpen && !this.title.isOpen) this.title.open();
     }
 
     private refreshLayers() {
-        const alone = !this.title.isOpen && !this.garden.isOpen && !this.sleep.isOpen;
+        const alone = !this.title.isOpen && !this.garden.isOpen && !this.sleep.isOpen && !this.levels.isOpen, card = this.hatch.isOpen || this.round.isOpen || this.win.isOpen;
         this.play.node.active = this.hud.node.active = this.hud.garden.active = alone;
-        this.hud.gear.active = (alone && !this.hatch.isOpen && !this.round.isOpen) || this.title.isOpen;
-        this.play.active = alone && !this.parents.isOpen && !this.hatch.isOpen && !this.round.isOpen;
+        this.hud.gear.active = (alone && !card) || this.title.isOpen;
+        this.play.active = alone && !this.parents.isOpen && !card;
     }
 
     /** Counts playing time and sends everybody to bed when the parents' limit is reached. */

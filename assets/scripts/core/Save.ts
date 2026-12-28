@@ -1,5 +1,11 @@
-import { deal, firstBoard, SHAPES } from './Rules';
+import { isWon, LEVELS, missing, starsFor, withGems } from './Levels';
+import type { Level } from './Levels';
+import { deal, firstBoard, helpFor, SHAPES } from './Rules';
 import type { Tray } from './Rules';
+
+/** The ways to play. The two classic boards go by their size. */
+export const EASY = 6, SCORED = 8, ADVENTURE = 1;
+const MODES = [EASY, SCORED, ADVENTURE];
 
 /** A game in progress. */
 export interface Round {
@@ -10,8 +16,13 @@ export interface Round {
     target: number;
     /** 1 once the free continue of this round is used. */
     continued: number;
+    /** Adventure: gems collected so far, by kind, and how often the board had to be tidied up. */
+    got: number[];
+    tidied: number;
 }
 export interface SaveData extends Round {
+    mode: number;
+    /** Cells along one side of the board now in play. */
     size: number;
     stars: number;
     friends: number;
@@ -26,27 +37,42 @@ export interface SaveData extends Round {
     sleepUntil: number;
     /** Only the 8x8 board keeps score. */
     best: number;
-    /** The game waiting on the board of the other size. */
-    parked: Round | null;
+    /** The adventure level in play, from 0, and the stars earned on each finished one. */
+    level: number;
+    levelStars: number[];
+    /** The games waiting in the other modes. */
+    waiting: Record<string, Round>;
 }
 export interface Storage { getItem(key: string): string | null; setItem(key: string, value: string): void }
 
 const KEY = 'poppop-cocos1';
 const DEFAULTS: SaveData = {
-    size: 6, stars: 0, friends: 0, sound: 2, music: 1, vibrate: 1, gentle: 0,
+    mode: EASY, size: 6, stars: 0, friends: 0, sound: 2, music: 1, vibrate: 1, gentle: 0,
     restMinutes: 0, playedMs: 0, sleepUntil: 0, board: [], tray: [],
-    score: 0, best: 0, target: 0, continued: 0, parked: null,
+    score: 0, best: 0, target: 0, continued: 0, got: [], tidied: 0, level: 0, levelStars: [], waiting: {},
 };
-const isCount = (v: unknown) => typeof v === 'number' && isFinite(v) && v >= 0;
-const boardOk = (b: unknown, n: number) => Array.isArray(b) && b.length === n * n && b.every(v => isCount(v) && v <= 6 && v % 1 === 0);
-const trayOk = (t: unknown) => Array.isArray(t) && t.length === 3 && t.some(p => !!p)
-    && t.every(p => p === null || (!!p && !!SHAPES[p.shape] && p.color >= 1 && p.color <= 6 && p.color % 1 === 0));
-const otherSize = (n: number) => (n === 6 ? 8 : 6);
+const isCount = (v: unknown): v is number => typeof v === 'number' && isFinite(v) && v >= 0;
+const isTile = (v: unknown, gems: boolean) => isCount(v) && v % 1 === 0 && (v === 0 || (v % 10 >= 1 && v % 10 <= 6)) && v < (gems ? 40 : 10);
+const boardOk = (b: unknown, n: number, gems: boolean) => Array.isArray(b) && b.length === n * n && b.every(v => isTile(v, gems));
+const pieceOk = (p: any) => !!SHAPES[p.shape] && p.color >= 1 && p.color <= 6 && p.color % 1 === 0
+    && (!p.gem || ([1, 2, 3].indexOf(p.gem) >= 0 && !!SHAPES[p.shape].cells[p.at]));
+const trayOk = (t: unknown) => Array.isArray(t) && t.length === 3 && t.some(p => !!p) && t.every(p => p === null || (!!p && pieceOk(p)));
+const countsOk = (list: unknown) => Array.isArray(list) && list.every(isCount);
+const sizeOf = (mode: number, level: number) => (mode === ADVENTURE ? LEVELS[level].size : mode);
+const roundOk = (r: Round | null | undefined, mode: number, level: number) => !!r && boardOk(r.board, sizeOf(mode, level), mode === ADVENTURE) && trayOk(r.tray)
+    && [r.score, r.target, r.continued].every(isCount) && (mode !== ADVENTURE || (countsOk(r.got) && isCount(r.tidied)));
+
+/** The start of a level. */
+function levelStart(level: number): Round {
+    const { board, size, goal } = LEVELS[level];
+    return { board: board.slice(), tray: withGems(deal(board, size, Math.random, { help: 1 }), board, goal), score: 0, target: 0, continued: 0, got: goal.map(() => 0), tidied: 0 };
+}
+const classicStart = (mode: number, best: number): Round => ({ ...firstBoard(mode), score: 0, target: best, continued: 0, got: [], tidied: 0 });
 
 /** Whatever is in storage, returns something playable: a broken save must never leave a child with a blank screen. */
 export function repair(raw: unknown): { data: SaveData; fresh: boolean } {
-    const data: SaveData = { ...DEFAULTS };
-    const from = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>, to = data as unknown as Record<string, unknown>;
+    const data: SaveData = { ...DEFAULTS, waiting: {} };
+    const from = (raw && typeof raw === 'object' ? raw : {}) as Record<string, any>, to = data as unknown as Record<string, unknown>;
     for (const key of Object.keys(DEFAULTS)) {
         if (typeof to[key] === 'number') { if (isCount(from[key])) to[key] = from[key]; }
         else if (Array.isArray(from[key])) to[key] = from[key];
@@ -54,14 +80,24 @@ export function repair(raw: unknown): { data: SaveData; fresh: boolean } {
     data.stars = Math.floor(data.stars);
     data.friends = Math.floor(data.friends);
     data.sound = Math.min(2, Math.floor(data.sound));
-    if (data.size !== 6 && data.size !== 8) data.size = 6;
-    const fresh = !boardOk(data.board, data.size);
-    if (fresh || !trayOk(data.tray)) Object.assign(data, firstBoard(data.size), { score: 0, continued: 0 });
-    data.score = data.size === 8 ? Math.floor(data.score) : 0;
-    data.best = Math.max(Math.floor(data.best), data.score);
+    // Saves from before the adventure only knew the board size
+    if (from.mode === undefined) data.mode = data.size;
+    if (MODES.indexOf(data.mode) < 0) data.mode = EASY;
+    data.level = Math.min(LEVELS.length - 1, Math.floor(data.level));
+    data.levelStars = countsOk(data.levelStars) ? data.levelStars.slice(0, LEVELS.length).map(v => Math.min(3, Math.floor(v))) : [];
+    data.size = sizeOf(data.mode, data.level);
+    data.best = Math.floor(data.best);
+    const adventure = data.mode === ADVENTURE, fresh = !boardOk(data.board, data.size, adventure);
+    if (fresh || !trayOk(data.tray) || (adventure && !countsOk(data.got))) {
+        const { best } = data;
+        Object.assign(data, adventure ? levelStart(data.level) : classicStart(data.mode, best), { target: Math.floor(data.target) });
+    }
+    data.score = data.mode === SCORED ? Math.floor(data.score) : 0;
+    data.best = Math.max(data.best, data.score);
     data.target = Math.min(Math.floor(data.target), data.best);
-    const p = from.parked as Round | null;
-    if (p && boardOk(p.board, otherSize(data.size)) && trayOk(p.tray) && [p.score, p.target, p.continued].every(isCount)) data.parked = p;
+    const waiting: Record<string, Round> = { ...(from.waiting && typeof from.waiting === 'object' ? from.waiting : {}) };
+    if (from.parked && !waiting[14 - data.mode]) waiting[14 - data.mode] = { got: [], tidied: 0, ...from.parked };
+    for (const mode of MODES) if (mode !== data.mode && roundOk(waiting[mode], mode, data.level)) data.waiting[mode] = waiting[mode];
     return { data, fresh };
 }
 
@@ -82,31 +118,65 @@ export class Save {
     static write() {
         try { this.storage && this.storage.setItem(KEY, JSON.stringify(this.data)); } catch (e) { /* storage full or blocked */ }
     }
-    static get keepsScore() { return this.data.size === 8; }
+    static get keepsScore() { return this.data.mode === SCORED; }
+    static get adventure() { return this.data.mode === ADVENTURE; }
+    static get level(): Level { return LEVELS[this.data.level]; }
+    /** Gems of each kind still to collect. */
+    static get gemsLeft() { return missing(this.level, this.data.got); }
+    static get levelWon() { return this.adventure && isWon(this.level, this.data.got); }
+
     static addPoints(n: number) {
         const d = this.data;
         d.score += n;
         d.best = Math.max(d.best, d.score);
     }
-    private static restart(start: { board: number[]; tray: Tray }) {
-        Object.assign(this.data, start, { score: 0, continued: 0, target: this.data.best });
+    /** Three new pieces that suit the board, the mode and the combo. */
+    static dealTray(comboMoves = 0) {
+        const d = this.data, help = d.mode === SCORED ? helpFor(d.score) : d.mode === ADVENTURE ? 1 : 0.9;
+        const tray = deal(d.board, d.size, Math.random, { comboMoves, help });
+        d.tray = this.adventure ? withGems(tray, d.board, this.gemsLeft) : tray;
+    }
+    /** Changes the way to play. Each keeps its own game, so looking at another one loses nothing. */
+    static switchTo(mode: number) {
+        const d = this.data;
+        if (mode === d.mode) return;
+        const { board, tray, score, target, continued, got, tidied } = d, next = d.waiting[mode];
+        d.waiting[d.mode] = { board, tray, score, target, continued, got, tidied };
+        delete d.waiting[mode];
+        d.mode = mode;
+        d.size = sizeOf(mode, d.level);
+        if (next) { Object.assign(d, next); this.write(); } else this.newBoard();
+    }
+    static newBoard() {
+        const d = this.data;
+        d.size = sizeOf(d.mode, d.level);
+        Object.assign(d, this.adventure ? levelStart(d.level) : classicStart(d.mode, d.best));
         this.write();
     }
-    /** Changes the board size. Each size keeps its own game, so looking at the other board loses nothing. */
-    static switchTo(size: number) {
-        const d = this.data;
-        if (size === d.size) return;
-        const { board, tray, score, target, continued, parked } = d;
-        d.parked = { board, tray, score, target, continued };
-        d.size = size;
-        if (parked) { Object.assign(d, parked); this.write(); } else this.newBoard();
-    }
-    static newBoard() { this.restart(firstBoard(this.data.size)); }
     /** After a finished round: an empty board, without the lesson of the first one. */
     static newRound() {
-        const n = this.data.size, board = firstBoard(n).board.map(() => 0);
-        this.restart({ board, tray: deal(board, n) });
+        this.newBoard();
+        this.data.board = this.data.board.map(() => 0);
+        this.dealTray();
+        this.write();
     }
+    /** Adventure: opens a level from the start. */
+    static openLevel(level: number) {
+        this.data.level = Math.max(0, Math.min(LEVELS.length - 1, level));
+        this.newBoard();
+    }
+    /** Adventure: writes down the stars of the level just finished and moves on. Returns the stars. */
+    static finishLevel(): number {
+        const d = this.data, stars = starsFor(d.tidied), at = d.level;
+        while (d.levelStars.length <= at) d.levelStars.push(0);
+        d.levelStars[at] = Math.max(d.levelStars[at], stars);
+        d.stars += stars;
+        this.openLevel(at + 1 < LEVELS.length ? at + 1 : 0);
+        return stars;
+    }
+    /** The first level not finished yet is open, and so is everything before it. */
+    static isOpen(level: number) { return level === 0 || !!this.data.levelStars[level - 1] || !!this.data.levelStars[level]; }
+
     /** Clears progress but keeps the settings the parent chose. */
-    static startOver() { Object.assign(this.data, { stars: 0, friends: 0, best: 0, parked: null, playedMs: 0, sleepUntil: 0 }); this.newBoard(); }
+    static startOver() { Object.assign(this.data, { stars: 0, friends: 0, best: 0, level: 0, levelStars: [], waiting: {}, playedMs: 0, sleepUntil: 0 }); this.newBoard(); }
 }

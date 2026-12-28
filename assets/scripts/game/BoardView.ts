@@ -1,13 +1,13 @@
-import { Node, Sprite, UITransform } from 'cc';
-import { Art, box, hex, makeNode, paint, picture, put, resizeBox, smooth, U } from '../core/Kit';
+import { Label, Node, Sprite, UITransform } from 'cc';
+import { Art, box, hex, makeNode, paint, picture, put, resizeBox, smooth, text, U } from '../core/Kit';
 import { Layout } from '../core/Layout';
-import { almostFull, SHAPES } from '../core/Rules';
+import { almostFull, colorOf, gemOf, SHAPES } from '../core/Rules';
 import type { Piece } from '../core/Rules';
 import { Save } from '../core/Save';
 import { Timeline } from '../core/Timeline';
 import { Effects } from './Effects';
 
-export interface BlastTile { k: number; x: number; y: number; color: number; at: number; chargeFrom: number; power: number }
+export interface BlastTile { k: number; x: number; y: number; color: number; gem: number; at: number; chargeFrom: number; power: number }
 export interface Highlight { cells: Set<number>; lines: number[][] }
 interface Drop { t: number; dx: number; dy: number }
 
@@ -31,12 +31,16 @@ export class BoardView {
     private flames: Sprite[] = [];
     private danger: Sprite;
     private pips: Sprite[] = [];
+    private badge: Label;
+    private badgeCount = 0;
+    private badgeSince = 0;
     private gaps: { fill: Sprite; edge: Sprite }[] = [];
     private lines: Sprite[] = [];
     private tiles: Sprite[] = [];
+    private gems: Sprite[] = [];
     private ghosts: Sprite[] = [];
     private dim: Sprite;
-    private charging: { tile: Sprite; white: Sprite }[] = [];
+    private charging: { tile: Sprite; white: Sprite; gem: Sprite }[] = [];
     private layers: Record<string, Node> = {};
     private drops: Record<number, Drop> = {};
     private waves: { x: number; y: number; t: number; power: number }[] = [];
@@ -51,7 +55,7 @@ export class BoardView {
         this.danger = box(this.node, 100, 100, 20, hex('#f0301f'), 0);
         this.danger.node.active = false;
         this.background = picture(this.node, 'board6', 100 * U, 102 * U);
-        for (const l of ['gaps', 'lines', 'tiles', 'ghosts']) this.layers[l] = makeNode(this.node, l);
+        for (const l of ['gaps', 'lines', 'tiles', 'gems', 'ghosts']) this.layers[l] = makeNode(this.node, l);
         this.dim = box(this.node, 90.6 * U, 90.6 * U, 5 * U, hex('#061028'), 0);
         this.layers.blast = makeNode(this.node, 'blast');
         for (let i = 0; i < 3; i++) {
@@ -59,6 +63,11 @@ export class BoardView {
             pip.node.active = false;
             this.pips.push(pip);
         }
+        this.badge = text(this.node, '', 6 * U, hex('#ffffff'));
+        this.badge.enableOutline = true;
+        this.badge.outlineColor = hex('#a3260f');
+        this.badge.outlineWidth = 8;
+        this.badge.node.active = false;
     }
 
     refresh() {
@@ -71,7 +80,11 @@ export class BoardView {
         this.pips.forEach((p, i) => p.node.setPosition((i - 1) * 6 * U, Layout.boardY + 2.2 * U));
         const size = Layout.cell;
         for (const s of [...this.tiles, ...this.ghosts]) s.node.getComponent(UITransform)!.setContentSize(size, size);
-        for (const c of this.charging) for (const s of [c.tile, c.white]) s.node.getComponent(UITransform)!.setContentSize(size, size);
+        for (const c of this.charging) {
+            for (const s of [c.tile, c.white]) s.node.getComponent(UITransform)!.setContentSize(size, size);
+            c.gem.node.getComponent(UITransform)!.setContentSize(size * 0.74, size * 0.74);
+        }
+        for (const g of this.gems) g.node.getComponent(UITransform)!.setContentSize(size * 0.74, size * 0.74);
         for (const g of this.gaps) for (const s of [g.fill, g.edge]) resizeBox(s, size * 0.92, size * 0.92, size * 0.24);
     }
     clear() {
@@ -91,7 +104,7 @@ export class BoardView {
     wave = (x: number, y: number, power: number, delay = 0) => { this.waves.push({ x, y, t: Timeline.now + delay, power }); };
 
     private sprite(list: Sprite[], i: number, layer: string): Sprite {
-        while (list.length <= i) list.push(picture(this.layers[layer], 'tile1a', Layout.cell));
+        while (list.length <= i) list.push(layer === 'gems' ? picture(this.layers[layer], 'gem1', Layout.cell * 0.74) : picture(this.layers[layer], 'tile1a', Layout.cell));
         list[i].node.active = true;
         return list[i];
     }
@@ -117,7 +130,9 @@ export class BoardView {
         this.updateGapsAndLines(now);
 
         const lit = this.highlight;
-        board.forEach((color, k) => {
+        let gems = 0;
+        board.forEach((tile, k) => {
+            const color = colorOf(tile), gem = gemOf(tile);
             const s = this.sprite(this.tiles, k, 'tiles');
             if (!color) { s.node.active = false; return; }
             let x = Layout.cellX(k), y = Layout.cellY(k), sx = 1, sy = 1;
@@ -138,8 +153,13 @@ export class BoardView {
             if (on) { const q = Math.sin(now / 90 + k) * 0.035; sx = 1 + q; sy = 1 - q; }
             s.spriteFrame = Art.frame(`tile${color}${on || this.near.awake.has(k) ? 'b' : 'a'}`);
             put(s.node, x, y, sx, sy);
+            if (!gem) return;
+            const g = this.sprite(this.gems, gems++, 'gems');
+            g.spriteFrame = Art.frame(`gem${gem}`);
+            put(g.node, x, y, sx, sy);
         });
         for (let i = board.length; i < this.tiles.length; i++) this.tiles[i].node.active = false;
+        for (let i = gems; i < this.gems.length; i++) this.gems[i].node.active = false;
 
         const g = this.ghost, cells = g ? SHAPES[g.piece.shape].cells : [], clears = !!lit;
         const ghostScale = clears ? 1 + 0.03 * Math.sin(now / 95) : 1;
@@ -155,7 +175,8 @@ export class BoardView {
     }
 
     private updateFlames(now: number) {
-        const level = Math.min(this.fire, 5), calm = Effects.gentle, lastChance = level > 0 && this.fireLeft === 1;
+        // Grows a little with every step of the combo, up to the ninth
+        const level = this.fire ? Math.min(5, 0.5 + this.fire * 0.5) : 0, calm = Effects.gentle, lastChance = level > 0 && this.fireLeft === 1;
         const beat = calm ? 0.82 : lastChance ? 0.6 + 0.4 * Math.sin(now / 145) : 0.75 + 0.25 * Math.sin(now / 120);
         const colors = lastChance ? ['#e63926', '#ff6420', '#ffb84d'] : ['#ff4f2e', '#ff9a1f', '#fff07a'];
         this.flames.forEach((f, i) => {
@@ -176,6 +197,14 @@ export class BoardView {
             put(p.node, (i - 1) * 6 * U, Layout.boardY + 2.2 * U, s, s);
             paint(p, hex(urgent ? '#e8261c' : on ? '#ff6a1a' : '#8a5a2c'), on ? 255 : 110);
         });
+
+        // How long the combo is, beside the pips. It jumps when it grows and trembles on the last move
+        this.badge.node.active = level > 0;
+        if (level) {
+            if (this.badgeCount !== this.fire) { this.badgeCount = this.fire; this.badgeSince = now; this.badge.string = `COMBO ${this.fire + 1}`; }
+            const jump = 1 + 0.55 * Math.exp(-(now - this.badgeSince) / 130), shiver = lastChance && !calm ? Math.sin(now / 28) * 0.35 * U : 0;
+            put(this.badge.node, -26 * U + shiver, Layout.boardY + 2.6 * U, jump);
+        } else this.badgeCount = 0;
 
         // A slow red rim when the 8x8 board gets tight on space
         const warn = Save.keepsScore && !level && this.filledRatio >= TIGHT && !this.blasting.length;
@@ -217,7 +246,7 @@ export class BoardView {
             return false;
         });
         this.blasting.forEach((b, i) => {
-            while (this.charging.length <= i) this.charging.push({ tile: picture(this.layers.blast, 'tile1b', o), white: picture(this.layers.blast, 'tileWhite', o) });
+            while (this.charging.length <= i) this.charging.push({ tile: picture(this.layers.blast, 'tile1b', o), white: picture(this.layers.blast, 'tileWhite', o), gem: picture(this.layers.blast, 'gem1', o * 0.74) });
             const c = this.charging[i], k = smooth((now - b.chargeFrom - 80) / 240), d = this.drops[b.k], a = d ? (now - d.t) / FALL : 1;
             let x = b.x, y = b.y;
             if (d && a < 1) { x += d.dx * (1 - a * a); y += d.dy * (1 - a * a); }
@@ -225,8 +254,10 @@ export class BoardView {
             const s = 1 + 0.32 * k;
             for (const p of [c.tile, c.white]) { p.node.active = true; p.node.setPosition(x, y); p.node.setScale(s, s); }
             c.tile.spriteFrame = Art.frame(`tile${b.color}b`);
+            c.gem.node.active = b.gem > 0;
+            if (b.gem) { c.gem.spriteFrame = Art.frame(`gem${b.gem}`); c.gem.node.setPosition(x, y); c.gem.node.setScale(s, s); }
             paint(c.white, hex('#fffbe6'), k > 0.35 ? (k - 0.35) * 1.35 * 255 : 0);
         });
-        for (let i = this.blasting.length; i < this.charging.length; i++) this.charging[i].tile.node.active = this.charging[i].white.node.active = false;
+        for (let i = this.blasting.length; i < this.charging.length; i++) this.charging[i].tile.node.active = this.charging[i].white.node.active = this.charging[i].gem.node.active = false;
     }
 }

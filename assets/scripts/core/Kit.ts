@@ -46,7 +46,7 @@ export class Art {
         const atlases = Promise.all([get<SpriteAtlas>('art/main', SpriteAtlas), get<SpriteAtlas>('art/animals', SpriteAtlas)]);
         await Promise.all([
             get<Font>('art/Nunito', Font).then(f => { this.font = f; }),
-            ...['board6', 'board8', 'sunburst', 'hatchBg', 'sleepBg', 'scenes/scene0', 'scenes/scene1', 'scenes/scene2', 'scenes/scene3'].map(single),
+            ...['board6', 'board8', 'sunburst', 'hatchBg', 'sleepBg', 'gem1', 'gem2', 'gem3', 'done', 'scenes/scene0', 'scenes/scene1', 'scenes/scene2', 'scenes/scene3'].map(single),
         ]);
         this.atlases = await atlases;
         for (const f of [this.frame('round'), this.frame('frame')]) f.insetLeft = f.insetRight = f.insetTop = f.insetBottom = 28;

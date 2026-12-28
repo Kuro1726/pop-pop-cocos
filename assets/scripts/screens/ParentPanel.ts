@@ -2,13 +2,13 @@ import { Label, Mask, Node, ScrollView, sys, UITransform, Vec2 } from 'cc';
 import { box, hex, makeNode, onTap, paint, picture, text, textHeight } from '../core/Kit';
 import { ErrorLog, VERSION } from '../core/ErrorLog';
 import { Layout } from '../core/Layout';
-import { Save } from '../core/Save';
+import { ADVENTURE, EASY, Save, SCORED } from '../core/Save';
 import type { SaveData } from '../core/Save';
 import { Sound } from '../core/Sound';
 import { T } from '../core/Text';
 import { Screen } from './Screen';
 
-type Setting = 'size' | 'sound' | 'music' | 'vibrate' | 'gentle' | 'restMinutes';
+type Setting = 'mode' | 'sound' | 'music' | 'vibrate' | 'gentle' | 'restMinutes';
 const INK = '#4a3524', PAPER = '#fffaf0', SAND = '#f3e4c8', PICKED = '#ffd451', GREEN = '#2f9e5f';
 const HOME_PAGE = 'https://github.com/Kuro1726';
 const hostedOnGitHub = sys.isBrowser && /\.github\.io$/.test(location.hostname);
@@ -81,7 +81,7 @@ export class ParentPanel extends Screen {
             const on = Save.data[key] === value;
             const b = this.button(this.content, label, w, h, on ? PICKED : SAND, INK, 14.5, () => {
                 if (Save.data[key] === value) return;
-                if (key === 'size') Save.switchTo(value); else (Save.data as SaveData)[key] = value;
+                if (key === 'mode') Save.switchTo(value); else (Save.data as SaveData)[key] = value;
                 this.actions.changed(key);
                 Save.write();
                 Sound.play('tap');
@@ -117,7 +117,7 @@ export class ParentPanel extends Screen {
 
     private fill() {
         this.y = 0;
-        this.choice(T.size, 'size', [[6, `6×6\n${T.easy}`], [8, `8×8\n${T.hard}`]]);
+        this.choice(T.size, 'mode', [[EASY, `6×6\n${T.easy}`], [SCORED, `8×8\n${T.hard}`], [ADVENTURE, `${T.adventure}\n${T.gems}`]]);
         this.paragraph(T.sizeNote, 13.5, false, 6);
         this.choice(T.sound, 'sound', [[2, T.all], [1, T.noVoice], [0, T.off]]);
         this.choice(T.music, 'music', [[1, T.on], [0, T.off]]);

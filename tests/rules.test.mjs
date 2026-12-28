@@ -7,6 +7,7 @@ import { registerHooks } from 'node:module';
 registerHooks({ resolve: (id, ctx, next) => next(/^\.\.?\//.test(id) && !/\.\w+$/.test(id) ? id + '.ts' : id, ctx) });
 const R = await import('../assets/scripts/core/Rules.ts');
 const { repair, Save } = await import('../assets/scripts/core/Save.ts');
+const { LEVELS } = await import('../assets/scripts/core/Levels.ts');
 const empty = n => Array(n * n).fill(0);
 
 test('a row and a column clear together and share one cell', () => {
@@ -15,7 +16,7 @@ test('a row and a column clear together and share one cell', () => {
   const before = b.slice(), m = R.play(b, 6, R.SHAPES[0], 2, 2, 3);
   assert.equal(m.lines.length, 2);
   assert.equal(m.cleared.length, 11);
-  assert.equal(m.clearedColors.length, 11);
+  assert.equal(m.clearedTiles.length, 11);
   assert(m.board.every(v => v === 0));
   assert.deepEqual(b, before, 'the input board must not change');
 });
@@ -84,7 +85,7 @@ test('a good save survives a round trip, and starting over keeps settings', () =
   const box = {}, storage = { getItem: k => box[k] ?? null, setItem: (k, v) => { box[k] = v; } };
   Save.load(storage);
   assert(Save.fresh);
-  Object.assign(Save.data, { friends: 14, stars: 2, music: 0, size: 8 }); Save.newBoard();
+  Object.assign(Save.data, { friends: 14, stars: 2, music: 0 }); Save.switchTo(8);
   Save.load(storage);
   assert(!Save.fresh);
   assert.equal(Save.data.friends, 14); assert.equal(Save.data.music, 0); assert.equal(Save.data.board.length, 64);
@@ -108,8 +109,7 @@ test('scores: the best survives a new round, a new board and an old save', () =>
   const memory = {};
   const storage = { getItem: k => memory[k] ?? null, setItem: (k, v) => { memory[k] = v; } };
   Save.load(storage);
-  Save.data.size = 8;
-  Save.newBoard();
+  Save.switchTo(8);
   Save.addPoints(700);
   Save.data.continued = 1;
   Save.newRound();
@@ -122,7 +122,7 @@ test('scores: the best survives a new round, a new board and an old save', () =>
   Save.startOver();
   assert.deepEqual([Save.data.score, Save.data.best, Save.data.target], [0, 0, 0]);
   // A save from before scores existed, and one with nonsense in it
-  const { score, best, target, continued, ...old } = Save.data;
+  const { score, best, target, continued, mode, got, tidied, level, levelStars, waiting, ...old } = Save.data;
   assert.deepEqual([repair(old).data.score, repair(old).data.best], [0, 0]);
   const odd = repair({ ...old, score: 90, best: 'x', target: 5000 }).data;
   assert.deepEqual([odd.score, odd.best, odd.target], [90, 90, 90]);
@@ -141,8 +141,88 @@ test('each board size keeps its own game', () => {
   Save.load(storage);
   Save.switchTo(8);
   assert.deepEqual([Save.data.board, Save.data.score, Save.data.best], [big, 450, 450]);
-  Save.data.parked.board = [1, 2];
-  assert.equal(repair(JSON.parse(JSON.stringify(Save.data))).data.parked, null, 'a broken parked game is dropped');
+  Save.data.waiting[6].board = [1, 2];
+  assert.deepEqual(repair(JSON.parse(JSON.stringify(Save.data))).data.waiting, {}, 'a broken waiting game is dropped');
   Save.startOver();
-  assert.equal(Save.data.parked, null);
+  assert.deepEqual(Save.data.waiting, {});
+});
+
+test('a save from version 1.2 keeps both of its games', () => {
+  const tray = [{ shape: 5, color: 1 }, null, null], old = { size: 6, friends: 3, best: 900, board: empty(6).fill(2, 0, 4), tray,
+    parked: { board: empty(8).fill(3, 0, 5), tray, score: 640, target: 900, continued: 1 } };
+  const { data } = repair(old);
+  assert.deepEqual([data.mode, data.size, data.friends, data.board], [6, 6, 3, old.board]);
+  assert.deepEqual([data.waiting[8].score, data.waiting[8].board], [640, old.parked.board]);
+});
+
+test('the best spot counts the lines that playing it really clears', () => {
+  for (let i = 0; i < 400; i++) {
+    const n = i % 2 ? 6 : 8, b = empty(n).map(() => (Math.random() < 0.7 ? 1 : 0)), s = R.SHAPES[i % R.SHAPES.length];
+    if (R.fullLines(b, n).length) continue;
+    const spot = R.bestSpot(b, n, s);
+    if (spot) assert.equal(spot.lines, R.play(b, n, s, spot.x, spot.y, 1).lines.length);
+  }
+});
+
+test('a kind dealer keeps combos going and empties the board more often than a careless one', () => {
+  const run = (help) => {
+    let blasts = 0, emptied = 0;
+    for (let game = 0; game < 30; game++) {
+      let b = empty(6), since = 9;
+      for (let round = 0; round < 25; round++) for (const p of R.deal(b, 6, Math.random, { help, comboMoves: Math.max(0, 3 - since) })) {
+        const s = R.SHAPES[p.shape], spot = R.bestSpot(b, 6, s);
+        if (!spot) { b = empty(6); break; }
+        const m = R.play(b, 6, s, spot.x, spot.y, 1);
+        b = m.board; since++;
+        if (m.lines.length) { blasts++; since = 0; if (b.every(v => !v)) emptied++; }
+      }
+    }
+    return { blasts, emptied };
+  };
+  const kind = run(1), careless = run(0);
+  console.log('kind', kind, 'careless', careless);
+  assert(kind.emptied > careless.emptied * 2 && kind.blasts > careless.blasts);
+});
+
+test('every level starts fair and can be finished', () => {
+  const pieces = [];
+  LEVELS.forEach((level, i) => {
+    assert.equal(level.board.length, level.size ** 2, `level ${i + 1}`);
+    assert.equal(R.fullLines(level.board, level.size).length, 0, `level ${i + 1} starts with a full line`);
+    assert(level.goal.every((want, k) => want >= level.board.filter(v => R.gemOf(v) === k + 1).length), `level ${i + 1} holds more gems than it asks for`);
+    Save.switchTo(1); Save.openLevel(i);
+    const d = Save.data;
+    let moves = 0;
+    for (; !Save.levelWon && moves < 300; moves++) {
+      const options = d.tray.flatMap((p, slot) => { const s = p && R.bestSpot(d.board, d.size, R.SHAPES[p.shape]); return s ? [{ slot, ...s, score: s.score + Math.random() * 5 }] : []; }).sort((a, b) => b.score - a.score);
+      if (!options.length) { d.tidied++; d.board = d.board.map(() => 0); Save.dealTray(); continue; }
+      const o = options[0], p = d.tray[o.slot], m = R.play(d.board, d.size, R.SHAPES[p.shape], o.x, o.y, p.color, p.gem, p.at);
+      d.board = m.board; d.tray[o.slot] = null;
+      m.clearedTiles.forEach(v => { if (R.gemOf(v)) d.got[R.gemOf(v) - 1]++; });
+      if (d.tray.every(p => !p)) Save.dealTray();
+    }
+    assert(Save.levelWon, `level ${i + 1} is not finished after 300 moves`);
+    pieces.push(moves);
+  });
+  console.log('moves per level', pieces.join(' '));
+});
+
+test('finishing a level pays stars, opens the next one and survives a restart', () => {
+  const memory = {}, storage = { getItem: k => memory[k] ?? null, setItem: (k, v) => { memory[k] = v; } };
+  Save.load(storage);
+  Save.switchTo(1);
+  assert(!Save.isOpen(1));
+  Save.data.tidied = 1;
+  assert.equal(Save.finishLevel(), 2);
+  assert.deepEqual([Save.data.level, Save.data.levelStars, Save.data.stars, Save.data.tidied], [1, [2], 2, 0]);
+  assert(Save.isOpen(1) && !Save.isOpen(2));
+  Save.openLevel(0); Save.data.tidied = 9;
+  assert.equal(Save.finishLevel(), 1);
+  assert.equal(Save.data.levelStars[0], 2, 'a worse run does not take stars away');
+  Save.openLevel(8); Save.data.got = [2];
+  const board = Save.data.board.slice();
+  Save.switchTo(6); Save.load(storage); Save.switchTo(1);
+  assert.deepEqual([Save.data.size, Save.data.board, Save.data.got], [8, board, [2]]);
+  Save.data.board[0] = 47; Save.write(); Save.load(storage);
+  assert.deepEqual([Save.data.mode, Save.data.board], [1, LEVELS[8].board], 'a broken level starts over');
 });

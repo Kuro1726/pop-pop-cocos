@@ -1,7 +1,14 @@
 import { AudioClip, AudioSource, Node, resources, sys } from 'cc';
 import { Save } from './Save';
 
-const MUSIC_VOLUME = 0.95;
+const MUSIC_VOLUME = 0.95, DUCKED = 0.1;
+/** Length of the eight bars that every version of the music shares. */
+const EIGHT_BARS = 64 * 60 / 116 / 2;
+/** Steps the music can climb. A combo of 9 reaches the last one, and longer combos stay there. */
+export const TOP_KEY = 8;
+/** Semitones of the pentatonic scale: any two neighbours sound good together. */
+const PENTATONIC = [0, 2, 4, 7, 9];
+export const note = (step: number) => PENTATONIC[step % 5] + 12 * Math.floor(step / 5);
 
 /** Every sound in the game goes through here, so the parents' settings apply everywhere. */
 export class Sound {
@@ -10,7 +17,11 @@ export class Sound {
     private static voice: AudioSource;
     private static music: AudioSource;
     private static duckFor = 0;
+    private static duckTo = DUCKED;
     private static musicWanted = false;
+    /** Semitones above the home key: what is wanted, and what is playing. */
+    private static key = 0;
+    private static playingKey = 0;
 
     /** Returns at once. Sounds arrive in the background, and one that is missing stays silent. */
     static load(host: Node) {
@@ -21,8 +32,9 @@ export class Sound {
         this.music.loop = true;
         this.music.volume = MUSIC_VOLUME;
         const paths = resources.getDirWithPath('audio', AudioClip).map(f => f.path);
-        // The music is the largest file, so it comes last
-        paths.sort((a, b) => +a.endsWith('/music') - +b.endsWith('/music'));
+        // The music files are the largest, so they come last, the combo versions after the main one
+        const rank = (path: string) => (/\/heat\d$/.test(path) ? 2 : /\/music$/.test(path) ? 1 : 0);
+        paths.sort((a, b) => rank(a) - rank(b));
         for (const path of paths) resources.load(path, AudioClip, (e, clip) => {
             if (e) return console.warn(`sound ${path}: ${e.message}`);
             this.clips[clip.name] = clip;
@@ -35,6 +47,9 @@ export class Sound {
         const clip = this.clips[name];
         if (Save.data.sound > 0 && clip) this.effects.playOneShot(clip, volume);
     }
+    /** A bell in tune with the music. `step` counts up the scale. */
+    static bell(step: number, volume = 1) { this.play(`bell${Math.min(36, note(step) + this.key)}`, volume); }
+
     /** A new line cuts off the previous one. */
     static say(name: string) {
         const clip = this.clips[`voice_${name}`];
@@ -44,7 +59,25 @@ export class Sound {
         this.voice.play();
     }
     /** Lets the blast be heard: the music steps back, then returns. */
-    static duckMusic(seconds: number) { this.duckFor = Math.max(this.duckFor, seconds); }
+    static duckMusic(seconds: number, to = DUCKED) {
+        this.duckTo = this.duckFor > 0 ? Math.min(this.duckTo, to) : to;
+        this.duckFor = Math.max(this.duckFor, seconds);
+    }
+    /** Lifts the music by semitones while a combo grows. The change hides behind the blast. */
+    static setKey(key: number) { this.key = Math.max(0, Math.min(TOP_KEY, key)); }
+
+    private static changeKey() {
+        const clip = this.clips[this.key ? `heat${this.key}` : 'music'];
+        // Still loading: stay in the old key and try again
+        if (!clip) return;
+        const at = this.music.currentTime % EIGHT_BARS;
+        this.playingKey = this.key;
+        this.music.stop();
+        this.music.clip = clip;
+        this.music.play();
+        // The same beat of the same tune, only higher
+        this.music.currentTime = at;
+    }
 
     /** Starts or stops the music to match the settings. Call again after any change. */
     static applySettings(musicAllowed = true) {
@@ -53,10 +86,12 @@ export class Sound {
         if (this.musicWanted) { if (!this.music.playing) this.music.play(); } else this.music.pause();
     }
     static update(dt: number) {
-        if (!this.music || !this.musicWanted) return;
+        if (!this.music || !this.musicWanted || !this.music.clip) return;
         this.duckFor -= dt;
-        const goal = this.duckFor > 0 ? 0.1 : MUSIC_VOLUME, now = this.music.volume;
-        if (Math.abs(goal - now) > 0.005) this.music.volume = now + (goal - now) * Math.min(1, dt / (goal < now ? 0.04 : 0.5));
+        const changing = this.key !== this.playingKey && !!this.clips[this.key ? `heat${this.key}` : 'music'];
+        const goal = changing ? DUCKED : this.duckFor > 0 ? this.duckTo : MUSIC_VOLUME, now = this.music.volume;
+        if (Math.abs(goal - now) > 0.005) this.music.volume = now + (goal - now) * Math.min(1, dt / (goal < now ? 0.04 : 0.35));
+        if (changing && this.music.volume < 0.25) this.changeKey();
     }
     static vibrate(pattern: number | number[]) {
         if (!Save.data.vibrate || !sys.isBrowser) return;

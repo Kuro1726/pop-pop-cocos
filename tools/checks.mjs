@@ -17,9 +17,9 @@ check('a long press does', await g.run('return M.parents.isOpen'));
 await g.run('M.parents.leave()');
 // The board choice on the title screen
 const before = await g.run('return Sv.data.board.join("")');
-await g.tapNode('M.title.node.getChildByName("size8")'); await g.sleep(200);
+await g.tapNode('M.title.node.getChildByName("mode8")'); await g.sleep(200);
 check('the title screen switches to 8x8', await g.run('return Sv.data.size===8&&L.n===8&&Sv.data.board.length===64&&M.title.isOpen&&save().size===8'));
-await g.tapNode('M.title.node.getChildByName("size6")'); await g.sleep(200);
+await g.tapNode('M.title.node.getChildByName("mode6")'); await g.sleep(200);
 check('and back to the same 6x6 game', await g.run('return Sv.data.size===6&&L.n===6&&Sv.data.board.join("")') === before);
 await start();
 check('play starts', await g.run('return M.play.active'));
@@ -57,10 +57,26 @@ await g.tap(...(await g.run('return px(L.slotX(2),L.slotY)'))); await g.sleep(20
 check('sound on again', await g.run('return heard>0&&M.node.getComponents(cc.AudioSource)[2].playing'));
 check('the music loop is seamless', Math.abs(await g.run('return M.node.getComponents(cc.AudioSource)[2].duration') - 49.655) < 0.06, await g.run('return M.node.getComponents(cc.AudioSource)[2].duration'));
 
+// The music climbs with the combo and comes home when it breaks
+const music = () => g.run('const m=M.node.getComponents(cc.AudioSource)[2];return[m.clip.name,m.playing]');
+const loaded = await g.run(`const t=Date.now(),S=(await System.import('chunks:///_virtual/Sound.ts')).Sound;window.Snd=S;while(!S.clips.heat8&&Date.now()-t<15000)await new Promise(r=>setTimeout(r,100));return !!S.clips.heat8`);
+check('all versions of the music arrive', loaded);
+const line = `Sv.data.board=Array.from({length:36},(_,k)=>k%6===5&&k>5?2:Math.floor(k/6)===0&&k<5?1:0);Sv.data.tray=[{shape:0,color:5},{shape:0,color:1},{shape:0,color:2}];`;
+const keys = [], wanted = ['music', 'heat1', 'heat2', 'heat3', 'heat4', 'heat5', 'heat6', 'heat7', 'heat8', 'heat8', 'heat8'];
+await g.run('M.play.combo=0;M.play.sinceClear=9');
+for (let i = 0; i < wanted.length; i++) {
+  await g.run(line + 'Sv.data.stars=0;M.play.checkPlayable();M.play.place(0,5,0,0,0)'); await g.sleep(780);
+  keys.push((await music())[0]);
+}
+check('combo 1 to 9 lift the music one step each, and 10 and 11 stay there', keys.join() === wanted.join(), keys.join());
+await g.run('Sv.data.board=Sv.data.board.map(()=>0);Sv.data.tray=[{shape:0,color:5},{shape:0,color:1},{shape:0,color:2}];M.play.place(0,0,0,0,0);M.play.place(1,2,2,0,0);M.play.place(2,4,4,0,0)'); await g.sleep(500);
+check('a lost combo brings the music home', (await music()).join() === 'music,true', (await music()).join());
+await g.sleep(1500);
+
 // Board size, stuck board, break time, starting over
 await g.run('Sv.data.board=Array.from({length:36},(_,k)=>(k%6+Math.floor(k/6))%2);Sv.data.tray=[{shape:22,color:1},{shape:5,color:2},null];M.play.resume()'); await g.sleep(3600);
 check('a stuck 6x6 board clears itself, nobody loses', await g.run('return Sv.data.board.every(v=>!v)&&Sv.data.tray.every(p=>p)&&!M.play.clearing&&!M.round.isOpen&&Sv.data.score===0'));
-await g.run('Sv.switchTo(8);M.parents.actions.changed("size")'); await g.sleep(200);
+await g.run('Sv.switchTo(8);M.parents.actions.changed("mode")'); await g.sleep(200);
 check('8x8 board keeps the friends', await g.run('return Sv.data.board.length===64&&Sv.data.friends===2&&L.n===8'));
 await g.run('Sv.data.restMinutes=15;Sv.data.playedMs=15*60000'); await g.sleep(1500);
 check('time is up: the friends fall asleep', await g.run('return M.sleep.isOpen&&Sv.data.sleepUntil>Date.now()'));

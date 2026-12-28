@@ -139,7 +139,7 @@ export class RoundScreen extends Screen {
         if (this.counted < 1) return;
         const n = this.number.node, k = n.scale.x;
         tween(n).to(0.1, { scale: new Vec3(k * 1.22, k * 1.22, 1) }, { easing: 'sineOut' }).to(0.22, { scale: new Vec3(k, k, 1) }, { easing: 'backOut' }).start();
-        Sound.play('star5');
+        Sound.bell(12);
         hop(this.friend, this.record ? 3 : 1, 6 * U);
         if (!this.record) return;
         tween(this.bestRow).to(0.12, { scale: new Vec3(1.24, 1.24, 1) }, { easing: 'sineOut' }).to(0.24, { scale: new Vec3(1, 1, 1) }, { easing: 'backOut' }).start();
