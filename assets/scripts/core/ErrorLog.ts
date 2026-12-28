@@ -1,6 +1,6 @@
 import { sys } from 'cc';
 
-export const VERSION = '1.5.0';
+export const VERSION = '1.5.1';
 const KEY = 'poppop-cocos-errors';
 
 /** Keeps the last 10 errors on the device. Nothing is sent anywhere; a parent can copy them into a message. */

@@ -64,6 +64,6 @@ sh tools/publish.sh            # puts the build on GitHub Pages
 
 The game was first made as a plain web page, which is not in this repository. Most of the art comes from there and was exported by `tools/export-art.mjs`. The gems are drawn by `tools/export-gems.mjs`, and `tools/synth.js` makes all sounds and music except the voices.
 
-Children's laughter: Joseph Sardin, [BigSoundBank.com](https://bigsoundbank.com), CC0. `tools/cut-laughs.sh` lists the recordings and cuts them.
+Baby laughter: Joseph Sardin, [BigSoundBank.com](https://bigsoundbank.com), CC0. `tools/cut-laughs.sh` lists the recordings and cuts them.
 Design direction and testing by Pham Anh Tu. Most of the code was written with an AI assistant (Claude).
 Font: [Nunito](NUNITO-OFL.txt), SIL Open Font License.
