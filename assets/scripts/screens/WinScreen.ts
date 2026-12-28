@@ -26,6 +26,7 @@ export class WinScreen extends Screen {
         Sound.setKey(0);
         Sound.duckMusic(1.9);
         Sound.play('win');
+        Timeline.after(1100, () => { if (this.isOpen) Sound.laugh('joy'); });
         this.effects.confetti(0, 10 * U, 90);
         const stars = starsFor(Save.data.tidied);
         for (let i = 0; i < stars; i++) Timeline.after(350 + i * 300, () => {

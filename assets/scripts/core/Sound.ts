@@ -1,5 +1,6 @@
 import { AudioClip, AudioSource, Node, resources, sys } from 'cc';
 import { Save } from './Save';
+import { Timeline } from './Timeline';
 
 const MUSIC_VOLUME = 0.95, DUCKED = 0.1;
 /** Length of the eight bars that every version of the music shares. */
@@ -10,12 +11,20 @@ export const TOP_KEY = 8;
 const PENTATONIC = [0, 2, 4, 7, 9];
 export const note = (step: number) => PENTATONIC[step % 5] + 12 * Math.floor(step / 5);
 
+/** Children laughing: a chuckle, a real laugh, and two of them together. Every kind has takes that differ from each other. */
+const LAUGHS = { giggle: ['giggle0', 'giggle1', 'giggle2'], laugh: ['laugh0', 'laugh1'], joy: ['joy'] };
+/** Milliseconds between two laughs. Laughter after every single clear would soon be tiring. */
+const LAUGH_REST = 6000;
+
 /** Every sound in the game goes through here, so the parents' settings apply everywhere. */
 export class Sound {
     private static clips: Record<string, AudioClip> = {};
     private static effects: AudioSource;
     private static voice: AudioSource;
     private static music: AudioSource;
+    private static laughter: AudioSource;
+    private static laughedAt = -LAUGH_REST;
+    private static lastLaugh = '';
     private static duckFor = 0;
     private static duckTo = DUCKED;
     private static musicWanted = false;
@@ -28,7 +37,8 @@ export class Sound {
         this.effects = host.addComponent(AudioSource);
         this.voice = host.addComponent(AudioSource);
         this.music = host.addComponent(AudioSource);
-        for (const s of [this.effects, this.voice, this.music]) s.playOnAwake = false;
+        this.laughter = host.addComponent(AudioSource);
+        for (const s of [this.effects, this.voice, this.music, this.laughter]) s.playOnAwake = false;
         this.music.loop = true;
         this.music.volume = MUSIC_VOLUME;
         const paths = resources.getDirWithPath('audio', AudioClip).map(f => f.path);
@@ -57,6 +67,17 @@ export class Sound {
         this.voice.stop();
         this.voice.clip = clip;
         this.voice.play();
+    }
+    /** `joy` is for the rare big moments and plays at once, unless it is still ringing. The others keep a pause between them. Goes with the voice setting. */
+    static laugh(kind: keyof typeof LAUGHS) {
+        const now = Timeline.now, takes = LAUGHS[kind].filter(n => !!this.clips[n]), fresh = takes.filter(n => n !== this.lastLaugh);
+        if (Save.data.sound < 2 || !takes.length || now - this.laughedAt < (kind !== 'joy' ? LAUGH_REST : this.lastLaugh === 'joy' ? 4000 : 0)) return;
+        this.lastLaugh = fresh.length ? fresh[Math.floor(Math.random() * fresh.length)] : takes[0];
+        this.laughedAt = now;
+        this.laughter.stop();
+        this.laughter.clip = this.clips[this.lastLaugh];
+        this.laughter.play();
+        this.duckMusic(this.laughter.clip.getDuration(), 0.45);
     }
     /** Lets the blast be heard: the music steps back, then returns. */
     static duckMusic(seconds: number, to = DUCKED) {

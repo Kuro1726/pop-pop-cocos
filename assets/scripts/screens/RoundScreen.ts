@@ -146,6 +146,7 @@ export class RoundScreen extends Screen {
         this.effects.add('ring', { x: 0, y: 10 * U, color: '#ffd43a', size: 32 * U, life: 480 });
         Sound.play('blast3');
         Sound.say('unstoppable');
+        Timeline.after(1150, () => { if (this.isOpen) Sound.laugh('joy'); });
         this.effects.confetti(0, 20 * U, 90);
         for (let i = 0; i < 4; i++) Timeline.after(250 + i * 260, () => { if (this.isOpen) this.effects.firework(i); });
     }

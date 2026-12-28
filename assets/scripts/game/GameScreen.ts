@@ -18,6 +18,8 @@ const powerOf = (lines: number, combo: number) => Math.min(5, lines + combo * 0.
 /** Time the full lines spend charging up before they blow. A plain line goes almost at once, a big one builds up. */
 const chargeFor = (power: number) => (power < 2 ? 140 : 200 + force(power) * 180);
 const POPS = 33;
+/** Time from the shout on screen until the voice has finished the word. */
+const LAUGH_AFTER = 1250;
 /** A combo survives this many moves without a clear. */
 const COMBO_MOVES = 3;
 
@@ -342,6 +344,9 @@ export class GameScreen {
                 this.effects.confetti(0, Layout.boardY - 50 * U, 90);
                 for (let i = 0; i < 5; i++) Timeline.after(500 + i * 190, () => this.effects.firework(i));
             }
+            // The laugh answers the shout
+            const laugh = empty ? 'joy' : power >= 4 || lines > 1 ? 'laugh' : combo > 1 ? 'giggle' : null;
+            if (laugh) Timeline.after(LAUGH_AFTER, () => Sound.laugh(laugh));
             this.hud.cheer();
         });
 

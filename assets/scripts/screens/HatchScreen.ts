@@ -120,6 +120,7 @@ export class HatchScreen extends Screen {
         Timeline.after(700, () => this.effects.confetti(0, this.centerY - 30, 50));
         const name = FRIENDS[this.friend % 12].id;
         Timeline.after(900, () => Sound.say(name));
+        Timeline.after(2200, () => { if (this.isOpen) Sound.laugh('joy'); });
     }
     private showFriend() { picture(this.pivot, friendFrame(this.friend), this.size).node.setPosition(0, this.size * 0.54); }
 
