@@ -37,6 +37,8 @@ const SHAPE_TABLE: [string, number, number][] = [
     ['1111', 3, 5], ['1/1/1/1', 3, 5], ['010/111', 2, 4], ['111/010', 2, 4],
     ['10/10/11', 2, 4], ['01/01/11', 2, 4], ['110/011', 0, 3], ['011/110', 0, 3],
     ['11111', 0, 3], ['1/1/1/1/1', 0, 3], ['111/111', 1, 3], ['11/11/11', 1, 3], ['111/111/111', 0, 2],
+    // Diagonals: cells that touch only at the corners. New shapes go at the end, because saves store the position in this list
+    ['10/01', 2, 3], ['01/10', 2, 3], ['100/010/001', 0, 3], ['001/010/100', 0, 3],
 ];
 
 export const SHAPES: Shape[] = SHAPE_TABLE.map(([text, weight6, weight8]) => {

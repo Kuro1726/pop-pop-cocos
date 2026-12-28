@@ -226,3 +226,13 @@ test('finishing a level pays stars, opens the next one and survives a restart', 
   Save.data.board[0] = 47; Save.write(); Save.load(storage);
   assert.deepEqual([Save.data.mode, Save.data.board], [1, LEVELS[8].board], 'a broken level starts over');
 });
+
+test('diagonal pieces only need their own cells, and small ones stay out of the way on the 6x6 board', () => {
+  const diagonal = R.SHAPES.slice(23);
+  assert.deepEqual(diagonal.map(s => s.cells.length), [2, 2, 3, 3]);
+  for (const s of diagonal) assert(s.cells.every(([x, y], i) => i === 0 || (y === s.cells[i - 1][1] + 1 && Math.abs(x - s.cells[i - 1][0]) === 1)));
+  const b = empty(6); b[1] = b[6] = 1;
+  assert(R.fits(b, 6, diagonal[0], 0, 0), 'the empty corners of its box may be taken');
+  assert(!R.fits(b, 6, diagonal[1], 0, 0));
+  assert(diagonal.filter(s => s.cells.length === 3).every(s => s.weight6 === 0));
+});
