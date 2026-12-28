@@ -11,7 +11,7 @@ import { Screen } from './Screen';
 
 const WIDTH = 84 * U, COUNT_SECONDS = 0.9;
 
-/** End of a round on the 8x8 board: the score counts up, then one free continue or a new game. */
+/** No room left, on the 8x8 board or in a level: how far it got, then one free continue or a fresh start. */
 export class RoundScreen extends Screen {
     private record = false;
     /** How much of the score has been counted, 0 to 1. */
@@ -27,7 +27,7 @@ export class RoundScreen extends Screen {
     constructor(parent: Node, private effects: Effects, private onContinue: () => void, private onNew: () => void) { super(parent, 'round'); }
 
     open() {
-        this.record = Save.data.score > Save.data.target;
+        this.record = Save.keepsScore && Save.data.score > Save.data.target;
         this.counted = this.nextTick = 0;
         this.shownValue = -1;
         this.deafUntil = Timeline.now + 700;
@@ -36,7 +36,7 @@ export class RoundScreen extends Screen {
     }
 
     protected build() {
-        const data = Save.data, mayContinue = !data.continued, tall = (mayContinue ? 88 : 68.5) * U, top = tall / 2 - 8 * U, calm = Effects.gentle;
+        const data = Save.data, level = Save.adventure, goal = level ? Save.pointsGoal : 0, mayContinue = !data.continued, tall = (mayContinue ? 88 : 68.5) * U, top = tall / 2 - 8 * U, calm = Effects.gentle;
         resizeBox(box(this.node, 64, 64, 8, hex('#101a4a'), 175), Layout.width + 40, Layout.height + 40, 8);
         this.friend = makeNode(this.node, 'friend', 0, top - 1.5 * U);
         const size = 32 * U;
@@ -55,17 +55,22 @@ export class RoundScreen extends Screen {
         }
 
         let y = tall / 2 - 9.5 * U;
-        text(panel, this.record ? T.newBest : T.roundOver, 7 * U, hex(this.record ? '#d9480f' : '#4a3524')).node.setPosition(0, y);
+        text(panel, this.record ? T.newBest : level ? `${T.level} ${data.level + 1}: ${T.roundOver}` : T.roundOver, 7 * U, hex(this.record ? '#d9480f' : '#4a3524')).node.setPosition(0, y);
         y -= 15.5 * U;
         this.number = text(panel, '', 16 * U, hex('#ff5a2e'));
         this.number.node.setPosition(0, y);
+        this.number.node.active = !level || goal > 0;
         this.shownValue = -1;
         this.showNumber();
+        if (level && !goal) this.gemsRow(makeNode(panel, 'gems', 0, y - 3 * U));
         y -= 13.5 * U;
         this.bestRow = makeNode(panel, 'bestRow', 0, y);
-        const best = text(this.bestRow, formatNumber(data.best), 6 * U, hex('#8a5a1c')), w = formatNumber(data.best).length * 3.5 * U;
-        best.node.setPosition(4 * U, 0);
-        crown(this.bestRow, 7 * U).setPosition(-w / 2 - 2 * U, 0);
+        if (goal) text(this.bestRow, `/ ${formatNumber(goal)}`, 6 * U, hex('#8a5a1c'));
+        else if (!level) {
+            const best = text(this.bestRow, formatNumber(data.best), 6 * U, hex('#8a5a1c')), w = formatNumber(data.best).length * 3.5 * U;
+            best.node.setPosition(4 * U, 0);
+            crown(this.bestRow, 7 * U).setPosition(-w / 2 - 2 * U, 0);
+        }
 
         y -= 15.5 * U;
         let delay = 0.22;
@@ -73,7 +78,7 @@ export class RoundScreen extends Screen {
             const { node: b, face, top: cap } = this.button(panel, 'continue', 19 * U, '#ff7a1a', '#c94f08', () => this.leave(this.onContinue));
             b.setPosition(0, y);
             text(cap, T.goOn, 7 * U, hex('#ffffff')).node.setPosition(0, 3 * U);
-            text(cap, T.goOnNote, 3.6 * U, hex('#ffffff')).node.setPosition(0, -4.6 * U);
+            text(cap, level ? T.goOnLevel : T.goOnNote, 3.6 * U, hex('#ffffff')).node.setPosition(0, -4.6 * U);
             // Entrance and pulse run on a child node so they never fight onTap's scale handling
             const pulse = calm ? 1.015 : 1.035;
             const idle = tween<Node>().to(0.65, { scale: new Vec3(pulse, pulse, 1) }, { easing: 'sineInOut' }).to(0.65, { scale: new Vec3(1, 1, 1) }, { easing: 'sineInOut' });
@@ -91,8 +96,18 @@ export class RoundScreen extends Screen {
         }
         const { node: n, face: newFace, top: newCap } = this.button(panel, 'newGame', 15 * U, mayContinue ? '#f3e3c6' : '#2f9e5f', mayContinue ? '#d8bf92' : '#1f7544', () => this.leave(this.onNew));
         n.setPosition(0, y);
-        text(newCap, T.newGame, 6 * U, hex(mayContinue ? '#4a3524' : '#ffffff')).node.setPosition(0, 0);
+        text(newCap, level ? T.retry : T.newGame, 6 * U, hex(mayContinue ? '#4a3524' : '#ffffff')).node.setPosition(0, 0);
         this.popButton(newFace, delay);
+    }
+    /** The gems of the level, each with how many are still missing. */
+    private gemsRow(row: Node) {
+        const left = Save.gemsLeft;
+        left.forEach((n, i) => {
+            const x = (i - (left.length - 1) / 2) * 20 * U;
+            picture(row, `gem${i + 1}`, 13 * U).node.setPosition(x, 4 * U);
+            if (n) text(row, String(n), 7 * U, hex('#4a3524')).node.setPosition(x, -7 * U);
+            else picture(row, 'done', 9 * U).node.setPosition(x, -7 * U);
+        });
     }
     private popButton(face: Node, delay: number) {
         if (Effects.gentle) return;

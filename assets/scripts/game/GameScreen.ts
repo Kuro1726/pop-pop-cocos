@@ -283,11 +283,11 @@ export class GameScreen {
         });
     }
 
-    /** No piece fits. On the scored board the round is over, everywhere else the game tidies up by itself. */
+    /** No piece fits. On the easy board the game tidies up by itself, everywhere else it is over. */
     private stuck(ms: number) {
         if (this.clearing) return;
         this.clearing = true;
-        Timeline.after(ms, () => (Save.keepsScore ? this.endRound() : this.clearBoard()));
+        Timeline.after(ms, () => (Save.keepsScore || Save.adventure ? this.endRound() : this.clearBoard()));
     }
     private endRound() {
         if (this.hatching || !this.active || this.flying.length || this.board.blasting.length || this.effects.shouting) { Timeline.after(300, () => this.endRound()); return; }

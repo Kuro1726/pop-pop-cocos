@@ -207,7 +207,7 @@ export class BoardView {
         } else this.badgeCount = 0;
 
         // A slow red rim when the 8x8 board gets tight on space
-        const warn = Save.keepsScore && !level && this.filledRatio >= TIGHT && !this.blasting.length;
+        const warn = (Save.keepsScore || Save.adventure) && !level && this.filledRatio >= TIGHT && !this.blasting.length;
         this.danger.node.active = warn;
         if (warn) paint(this.danger, hex('#f0301f'), calm ? 130 : 90 + 120 * (0.5 + 0.5 * Math.sin(now / 520)));
     }

@@ -47,7 +47,17 @@ check('four gems in one line are counted by kind', await g.run('return Sv.data.g
 await g.sleep(420); await shot('6-flying');
 check('and arrive at their counters', await wait('M.play.flying.length===0&&M.hud.goals.shown.join()==="1,2,1"'), await g.run('return M.hud.goals.shown'));
 await g.run('Sv.data.board=Array.from({length:64},(_,k)=>(k%8+Math.floor(k/8))%2?1+k%6:0);Sv.data.tray=[{shape:22,color:1},{shape:5,color:2},null];M.play.checkPlayable();M.play.stuck(100)');
-check('a stuck board tidies up, and no round ends', await wait('!M.play.clearing&&Sv.data.board.every(v=>!v)') && await g.run('return !M.round.isOpen&&Sv.data.tidied===1&&Sv.data.got.join()==="1,2,1"'));
+const button = name => `M.round.node.getChildByName("panel").getChildByName("${name}")`;
+const jam = 'Sv.data.board=Array.from({length:64},(_,k)=>(k%8+Math.floor(k/8))%2?1+k%6:0);Sv.data.tray=[{shape:22,color:1},{shape:5,color:2},null];M.play.checkPlayable();M.play.stuck(100)';
+check('a stuck level is lost', await wait('M.round.isOpen') && await g.run('return Sv.data.tidied===0&&!M.round.record'));
+await g.sleep(1500); await shot('6b-lost');
+await g.tapNode(button('continue'));
+check('one continue clears the board and keeps the gems', await wait('!M.play.clearing&&Sv.data.board.every(v=>!v)') && await g.run('return Sv.data.tidied===1&&Sv.data.continued===1&&Sv.data.got.join()==="1,2,1"'));
+await wait('M.play.active&&!M.play.busy'); await g.run(jam); await wait('M.round.isOpen'); await g.sleep(1500);
+check('only once', await g.run(`return !${button('continue')}`));
+await g.tapNode(button('newGame')); await g.sleep(900);
+check('then the level starts again from its picture', await g.run('return !M.round.isOpen&&Sv.data.level===13&&Sv.data.got.join()==="0,0,0"&&Sv.data.tidied===0&&Sv.data.continued===0&&Sv.data.board.filter(v=>v).length===18'), await g.run('return[Sv.data.level,Sv.data.got,Sv.data.board.filter(v=>v).length]'));
+await g.run('Sv.data.got=[1,2,1];Sv.write();M.hud.refresh()');
 
 // The list of levels
 await wait('M.play.active&&!M.play.busy');

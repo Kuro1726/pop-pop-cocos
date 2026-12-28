@@ -10,7 +10,7 @@ Drag blocks onto the board, fill a row or a column, and it blows up. Every line 
 There are no ads and no accounts, and three ways to play:
 
 - **6x6, for small children.** No reading and no losing. When nothing fits any more, the board blows itself up and play goes on.
-- **Adventure.** 24 levels, each starting from a small picture made of tiles. They take turns: one asks for a score, the next for gems hidden in the lines. Nobody loses: a stuck board tidies itself up, but the fewer tidy-ups, the more stars, and those stars hatch the eggs.
+- **Adventure.** 24 levels, each starting from a small picture made of tiles. They take turns: one asks for a score, the next for gems hidden in the lines. A stuck board can be continued once, for one star less; the next time the level starts again. Stars hatch the eggs.
 - **8x8, for everyone else.** Every move scores, several lines at once and combos multiply it, and the best score is kept. When nothing fits, the round is over, with one free continue. The board glows red when it is getting full, and three lights on its frame count the moves left to keep a combo.
 
 All are picked on the title screen, and each keeps its own game in progress.

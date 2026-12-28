@@ -169,6 +169,8 @@ export class Save {
     /** After a finished round: a board that is ready for a combo, without the lesson of the first one. */
     static newRound() {
         this.newBoard();
+        // A level starts again from its own picture
+        if (this.adventure) return;
         this.data.board = openingBoard(this.data.size);
         this.dealTray();
         this.write();
