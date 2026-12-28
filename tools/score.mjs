@@ -41,10 +41,11 @@ check('continue clears the board and keeps the score', await wait('!M.play.clear
 await g.sleep(500); await g.run('Sv.data.target=99000;Sv.data.best=99000;' + jam); await wait('M.round.isOpen'); await g.sleep(2300); await shot('5-round-again');
 check('only one continue per round', await g.run('return !M.round.node.getChildByName("panel").getChildByName("continue")&&!M.round.record'));
 await g.tap(...await center('newGame')); await g.sleep(700);
-check('a new game starts at zero and keeps the best', await g.run('return !M.round.isOpen&&!M.play.clearing&&Sv.data.score===0&&Sv.data.best===99000&&Sv.data.continued===0&&Sv.data.board.every(v=>!v)&&M.play.active'));
+check('a new game starts at zero and keeps the best', await g.run('return !M.round.isOpen&&!M.play.clearing&&Sv.data.score===0&&Sv.data.best===99000&&Sv.data.continued===0&&!R.fullLines(Sv.data.board,8).length&&Sv.data.board.filter(v=>v).length<=18&&M.play.active'));
+const worth = await g.run('const p=Sv.data.tray[0],s=R.SHAPES[p.shape],b=R.bestSpot(Sv.data.board,8,s),m=R.play(Sv.data.board,8,s,b.x,b.y,1);return R.points(m.placed.length,m.lines.length,0,m.board.every(v=>!v))');
 r = await g.run('const p=Sv.data.tray[0],b=R.bestSpot(Sv.data.board,8,R.SHAPES[p.shape]);return route(0,b)');
 await g.drag(...r, { ms: 80 });
-check('and it can be played', await g.run('return Sv.data.score>0&&Sv.data.score<=45'), await g.run('return Sv.data.score'));
+check('and it can be played', await g.run('return Sv.data.score') === worth, await g.run('return Sv.data.score'));
 
 // Closing the app on a full board brings the card back
 await g.run(jam.replace(/M\.play\.checkPlayable.*/, '') + 'M.play.resume()');

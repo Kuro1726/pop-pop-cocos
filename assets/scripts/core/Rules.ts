@@ -124,13 +124,15 @@ export interface Mood {
     comboMoves?: number;
     /** 0 to 1: how often the dealer picks the kindest of many trays instead of the first fair one. */
     help?: number;
+    /** The start of a round, or a long time without a clear: look hard for a tray that starts or feeds a combo. */
+    boost?: boolean;
 }
 const TRIES = 40;
 /** With few tiles left it searches harder, for a way to empty the board. */
-const TRIES_NEARLY_EMPTY = 90;
+const TRIES_NEARLY_EMPTY = 90, TRIES_BOOST = 110;
 
 /** How much fun a tray can be, when played well from the first piece to the last. Null when the pieces do not all fit. */
-function promise(board: number[], n: number, three: number[], comboMoves: number): { value: number; lines: number } | null {
+function promise(board: number[], n: number, three: number[], comboMoves: number, boost: boolean): { value: number; lines: number } | null {
     let b = board, lines = 0, value = 0;
     for (let i = 0; i < 3; i++) {
         const s = SHAPES[three[i]], spot = bestSpot(b, n, s);
@@ -140,6 +142,8 @@ function promise(board: number[], n: number, three: number[], comboMoves: number
         if (!cleared) continue;
         lines += cleared;
         value += 3 + (cleared - 1) * 4;
+        // Several clears in a row are what gets a player going, the first one as early as possible
+        if (boost) value += 6 + (lines === cleared ? 3 - i : 4);
         // Keeps a running combo alive
         if (comboMoves && lines === cleared && i < comboMoves) value += 5;
         if (b.every(v => !v)) value += 25;
@@ -158,13 +162,13 @@ export function deal(board: number[], n: number, random: () => number = Math.ran
     const weights = SHAPES.map(s => (n <= 6 ? s.weight6 : s.weight8));
     const total = weights.reduce((a, b) => a + b, 0);
     const pick = () => { let r = random() * total, i = 0; while ((r -= weights[i]) >= 0) i++; return i; };
-    const help = mood.help === undefined ? (n <= 6 ? 0.9 : 0.7) : mood.help, kind = random() < help;
-    const filled = board.filter(v => v).length, most = filled && filled <= n * 1.6 ? TRIES_NEARLY_EMPTY : TRIES;
+    const help = mood.help === undefined ? (n <= 6 ? 0.9 : 0.7) : mood.help, boost = !!mood.boost, kind = boost || random() < help;
+    const filled = board.filter(v => v).length, most = boost ? TRIES_BOOST : filled && filled <= n * 1.6 ? TRIES_NEARLY_EMPTY : TRIES;
     let chosen: number[] | null = null, best = -Infinity;
     for (let tries = 0; tries < most; tries++) {
         const three = [pick(), pick(), pick()];
         if (three[0] === three[1] && three[1] === three[2]) continue;
-        const found = promise(board, n, three, mood.comboMoves || 0);
+        const found = promise(board, n, three, mood.comboMoves || 0, boost);
         if (!found) continue;
         // A little luck in the choice, so that trays stay varied
         const value = found.value + random() * 4;
@@ -183,6 +187,20 @@ export function firstBoard(n: number): { board: number[]; tray: Tray } {
     for (let k = 0; k < n * n; k++) board.push(0);
     for (let x = 0; x < n; x++) if (x !== 2 && x !== 3) board[(n - 2) * n + x] = x < 2 ? 1 : 4;
     return { board, tray: [{ shape: 5, color: 5 }, { shape: 1, color: 2 }, { shape: 6, color: 3 }] };
+}
+
+/**
+ * A fresh round starts with a few rows that lack two or three cells each, in different places, so that the first moves
+ * can already turn into a combo. Half of the time the picture is turned on its side.
+ */
+export function openingBoard(n: number, random: () => number = Math.random): number[] {
+    const board: number[] = [], turned = random() < 0.5, first = 1 + Math.floor(random() * (n - 4)), shift = Math.floor(random() * 3);
+    for (let k = 0; k < n * n; k++) board.push(0);
+    for (let i = 0; i < 3; i++) {
+        const wide = 2 + Math.floor(random() * 2), gap = ((i + shift) % 3) * Math.floor(n / 3), color = 1 + Math.floor(random() * 6);
+        for (let j = 0; j < n; j++) if (j < gap || j >= gap + wide) board[turned ? j * n + first + i : (first + i) * n + j] = color;
+    }
+    return board;
 }
 
 /** Lines missing exactly one cell: which tiles should wake up, and which gaps should glow. */

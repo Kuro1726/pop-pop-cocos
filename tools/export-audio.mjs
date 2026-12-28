@@ -14,13 +14,13 @@ const STEP = 60 / 116 / 2;
 // name: [seconds, call, gain]
 const clips = {
   pick: [0.2, 'pick()'], tick: [0.05, 'tick()'], back: [0.2, 'back()'], tap: [0.5, 'tap()'], lost: [0.45, 'lost()'],
-  charge: [0.4, 'charge(0.38)'], chargeShort: [0.26, 'charge(0.24)'], firework: [0.6, 'firework()'], hatch: [1.4, 'hatch()'], win: [1.8, 'win()'],
+  charge: [0.4, 'charge(0.38)'], chargeShort: [0.21, 'charge(0.14)'], firework: [0.6, 'firework()'], hatch: [1.4, 'hatch()'], win: [1.8, 'win()'],
   music: [52, 'music(192)'],
 };
 const each = (count, make) => { for (let i = 0; i < count; i++) Object.assign(clips, make(i)); };
 each(3, i => ({ ['deal' + i]: [0.1, `deal(${i})`], ['crack' + (i + 1)]: [0.15, `crack(${i + 1})`] }));
 each(12, i => ({ ['animal' + i]: [0.3, `animal(${i})`] }));
-each(6, i => ({ ['blast' + (i + 1)]: [[0.6, 0.95, 1.2, 1.5, 1.8, 2.2][i], `blast(${i + 1})`, i ? 1 : 1.35] }));
+each(6, i => ({ ['blast' + (i + 1)]: [[0.3, 0.7, 1.2, 1.5, 1.8, 2.2][i], `blast(${i + 1})`, i ? 1 : 2] }));
 each(33, i => ({ ['pop' + i]: [0.46, `pop(${i})`] }));
 each(37, i => ({ ['bell' + i]: [0.44, `bell(${i})`] }));
 // One version for every step of a combo

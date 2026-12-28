@@ -114,7 +114,7 @@ test('scores: the best survives a new round, a new board and an old save', () =>
   Save.data.continued = 1;
   Save.newRound();
   assert.deepEqual([Save.data.score, Save.data.best, Save.data.target, Save.data.continued], [0, 700, 700, 0]);
-  assert(Save.data.board.length === 64 && Save.data.board.every(v => !v) && R.canMove(Save.data.board, 8, Save.data.tray));
+  assert(Save.data.board.length === 64 && R.fullLines(Save.data.board, 8).length === 0 && R.canMove(Save.data.board, 8, Save.data.tray));
   Save.addPoints(300);
   Save.write();
   Save.load(storage);
@@ -192,16 +192,20 @@ test('every level starts fair and can be finished', () => {
     assert(level.goal.every((want, k) => want >= level.board.filter(v => R.gemOf(v) === k + 1).length), `level ${i + 1} holds more gems than it asks for`);
     Save.switchTo(1); Save.openLevel(i);
     const d = Save.data;
-    let moves = 0;
-    for (; !Save.levelWon && moves < 300; moves++) {
+    let moves = 0, since = 9, combo = 0;
+    for (; !Save.levelWon && moves < 500; moves++) {
       const options = d.tray.flatMap((p, slot) => { const s = p && R.bestSpot(d.board, d.size, R.SHAPES[p.shape]); return s ? [{ slot, ...s, score: s.score + Math.random() * 5 }] : []; }).sort((a, b) => b.score - a.score);
       if (!options.length) { d.tidied++; d.board = d.board.map(() => 0); Save.dealTray(); continue; }
       const o = options[0], p = d.tray[o.slot], m = R.play(d.board, d.size, R.SHAPES[p.shape], o.x, o.y, p.color, p.gem, p.at);
       d.board = m.board; d.tray[o.slot] = null;
+      since++; if (m.lines.length) { combo = since <= 3 ? combo + 1 : 0; since = 0; }
+      if (level.points) Save.addPoints(R.points(m.placed.length, m.lines.length, since ? 0 : combo, m.board.every(v => !v)));
       m.clearedTiles.forEach(v => { if (R.gemOf(v)) d.got[R.gemOf(v) - 1]++; });
       if (d.tray.every(p => !p)) Save.dealTray();
     }
-    assert(Save.levelWon, `level ${i + 1} is not finished after 300 moves`);
+    assert(Save.levelWon, `level ${i + 1} is not finished after 500 moves`);
+    assert(moves >= 10, `level ${i + 1} is over after ${moves} moves`);
+    assert.equal(!!level.points, i % 2 === 0, 'points and gems take turns');
     pieces.push(moves);
   });
   console.log('moves per level', pieces.join(' '));
@@ -219,12 +223,16 @@ test('finishing a level pays stars, opens the next one and survives a restart', 
   Save.openLevel(0); Save.data.tidied = 9;
   assert.equal(Save.finishLevel(), 1);
   assert.equal(Save.data.levelStars[0], 2, 'a worse run does not take stars away');
-  Save.openLevel(8); Save.data.got = [2];
+  Save.openLevel(9); Save.data.got = [2, 1];
   const board = Save.data.board.slice();
   Save.switchTo(6); Save.load(storage); Save.switchTo(1);
-  assert.deepEqual([Save.data.size, Save.data.board, Save.data.got], [8, board, [2]]);
+  assert.deepEqual([Save.data.size, Save.data.board, Save.data.got], [8, board, [2, 1]]);
   Save.data.board[0] = 47; Save.write(); Save.load(storage);
-  assert.deepEqual([Save.data.mode, Save.data.board], [1, LEVELS[8].board], 'a broken level starts over');
+  assert.deepEqual([Save.data.mode, Save.data.board], [1, LEVELS[9].board], 'a broken level starts over');
+  Save.data.got = [3]; Save.write(); Save.load(storage);
+  assert.deepEqual(Save.data.got, [0, 0], 'so does one whose task has changed');
+  Save.openLevel(0); Save.addPoints(150); Save.write(); Save.load(storage);
+  assert.deepEqual([Save.data.score, Save.data.best], [150, 0], 'points of a level are kept, but are no record');
 });
 
 test('diagonal pieces only need their own cells, and small ones stay out of the way on the 6x6 board', () => {
@@ -235,4 +243,26 @@ test('diagonal pieces only need their own cells, and small ones stay out of the 
   assert(R.fits(b, 6, diagonal[0], 0, 0), 'the empty corners of its box may be taken');
   assert(!R.fits(b, 6, diagonal[1], 0, 0));
   assert(diagonal.filter(s => s.cells.length === 3).every(s => s.weight6 === 0));
+});
+
+test('a new round gets a combo going within the first few moves', () => {
+  Save.startOver(); Save.switchTo(8);
+  let early = 0;
+  const games = 60, d = Save.data;
+  for (let game = 0; game < games; game++) {
+    Save.newRound();
+    assert.equal(R.fullLines(d.board, 8).length, 0);
+    let since = 9, combo = 0, top = 0, dry = 0;
+    for (let i = 0; i < 9; i++) {
+      const options = d.tray.flatMap((p, slot) => { const s = p && R.bestSpot(d.board, 8, R.SHAPES[p.shape]); return s ? [{ slot, ...s }] : []; }).sort((a, b) => b.score - a.score);
+      if (!options.length) break;
+      const o = options[0], m = R.play(d.board, 8, R.SHAPES[d.tray[o.slot].shape], o.x, o.y, 1);
+      d.board = m.board; d.tray[o.slot] = null; since++; dry++;
+      if (m.lines.length) { combo = since <= 3 ? combo + 1 : 0; since = dry = 0; top = Math.max(top, combo); }
+      if (d.tray.every(p => !p)) Save.dealTray(Math.max(0, 3 - since), dry);
+    }
+    if (top >= 2) early++;
+  }
+  console.log(`combo of 2 or more in the first 9 moves: ${early} of ${games} rounds`);
+  assert(early > games * 0.7);
 });

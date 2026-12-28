@@ -1,10 +1,12 @@
 import { isWon, LEVELS, missing, starsFor, withGems } from './Levels';
 import type { Level } from './Levels';
-import { deal, firstBoard, helpFor, SHAPES } from './Rules';
+import { deal, firstBoard, helpFor, openingBoard, SHAPES } from './Rules';
 import type { Tray } from './Rules';
 
 /** The ways to play. The two classic boards go by their size. */
 export const EASY = 6, SCORED = 8, ADVENTURE = 1;
+/** So many moves without a clear, and the dealer steps in. */
+const DRY = 5;
 const MODES = [EASY, SCORED, ADVENTURE];
 
 /** A game in progress. */
@@ -35,7 +37,7 @@ export interface SaveData extends Round {
     restMinutes: number;
     playedMs: number;
     sleepUntil: number;
-    /** Only the 8x8 board keeps score. */
+    /** The record of the 8x8 board. */
     best: number;
     /** The adventure level in play, from 0, and the stars earned on each finished one. */
     level: number;
@@ -59,13 +61,15 @@ const pieceOk = (p: any) => !!SHAPES[p.shape] && p.color >= 1 && p.color <= 6 &&
 const trayOk = (t: unknown) => Array.isArray(t) && t.length === 3 && t.some(p => !!p) && t.every(p => p === null || (!!p && pieceOk(p)));
 const countsOk = (list: unknown) => Array.isArray(list) && list.every(isCount);
 const sizeOf = (mode: number, level: number) => (mode === ADVENTURE ? LEVELS[level].size : mode);
+/** The gem counters have to match the task of the level, which may have changed since the game was saved. */
+const gotOk = (got: unknown, level: number) => countsOk(got) && (got as number[]).length === LEVELS[level].goal.length;
 const roundOk = (r: Round | null | undefined, mode: number, level: number) => !!r && boardOk(r.board, sizeOf(mode, level), mode === ADVENTURE) && trayOk(r.tray)
-    && [r.score, r.target, r.continued].every(isCount) && (mode !== ADVENTURE || (countsOk(r.got) && isCount(r.tidied)));
+    && [r.score, r.target, r.continued].every(isCount) && (mode !== ADVENTURE || (gotOk(r.got, level) && isCount(r.tidied)));
 
 /** The start of a level. */
 function levelStart(level: number): Round {
     const { board, size, goal } = LEVELS[level];
-    return { board: board.slice(), tray: withGems(deal(board, size, Math.random, { help: 1 }), board, goal), score: 0, target: 0, continued: 0, got: goal.map(() => 0), tidied: 0 };
+    return { board: board.slice(), tray: withGems(deal(board, size, Math.random, { help: 1, boost: true }), board, goal), score: 0, target: 0, continued: 0, got: goal.map(() => 0), tidied: 0 };
 }
 const classicStart = (mode: number, best: number): Round => ({ ...firstBoard(mode), score: 0, target: best, continued: 0, got: [], tidied: 0 });
 
@@ -88,12 +92,12 @@ export function repair(raw: unknown): { data: SaveData; fresh: boolean } {
     data.size = sizeOf(data.mode, data.level);
     data.best = Math.floor(data.best);
     const adventure = data.mode === ADVENTURE, fresh = !boardOk(data.board, data.size, adventure);
-    if (fresh || !trayOk(data.tray) || (adventure && !countsOk(data.got))) {
+    if (fresh || !trayOk(data.tray) || (adventure && !gotOk(data.got, data.level))) {
         const { best } = data;
         Object.assign(data, adventure ? levelStart(data.level) : classicStart(data.mode, best), { target: Math.floor(data.target) });
     }
-    data.score = data.mode === SCORED ? Math.floor(data.score) : 0;
-    data.best = Math.max(data.best, data.score);
+    data.score = data.mode === EASY ? 0 : Math.floor(data.score);
+    if (data.mode === SCORED) data.best = Math.max(data.best, data.score);
     data.target = Math.min(Math.floor(data.target), data.best);
     const waiting: Record<string, Round> = { ...(from.waiting && typeof from.waiting === 'object' ? from.waiting : {}) };
     if (from.parked && !waiting[14 - data.mode]) waiting[14 - data.mode] = { got: [], tidied: 0, ...from.parked };
@@ -123,17 +127,26 @@ export class Save {
     static get level(): Level { return LEVELS[this.data.level]; }
     /** Gems of each kind still to collect. */
     static get gemsLeft() { return missing(this.level, this.data.got); }
-    static get levelWon() { return this.adventure && isWon(this.level, this.data.got); }
+    static get levelWon() { return this.adventure && isWon(this.level, this.data.got, this.data.score); }
+    /** The score this level asks for, 0 when it asks for gems. */
+    static get pointsGoal() { return this.adventure ? this.level.points : 0; }
 
     static addPoints(n: number) {
         const d = this.data;
         d.score += n;
-        d.best = Math.max(d.best, d.score);
+        if (this.keepsScore) d.best = Math.max(d.best, d.score);
     }
-    /** Three new pieces that suit the board, the mode and the combo. */
-    static dealTray(comboMoves = 0) {
-        const d = this.data, help = d.mode === SCORED ? helpFor(d.score) : d.mode === ADVENTURE ? 1 : 0.9;
-        const tray = deal(d.board, d.size, Math.random, { comboMoves, help });
+    /** The first stretch of a round. It lasts until something has been achieved, so a slow start gets help for longer. */
+    static get opening() {
+        const d = this.data, sum = (list: number[]) => list.reduce((a, b) => a + b, 0);
+        if (d.mode === EASY) return false;
+        if (d.mode === SCORED) return d.score < 1200;
+        return this.pointsGoal ? d.score < this.pointsGoal * 0.15 : sum(d.got) < sum(this.level.goal) * 0.15;
+    }
+    /** Three new pieces that suit the board, the mode and the combo. `dry` counts the moves since the last clear. */
+    static dealTray(comboMoves = 0, dry = 0) {
+        const d = this.data, boost = this.opening || dry >= DRY, help = d.mode === SCORED ? helpFor(d.score) : d.mode === ADVENTURE ? 1 : 0.9;
+        const tray = deal(d.board, d.size, Math.random, { comboMoves, help, boost });
         d.tray = this.adventure ? withGems(tray, d.board, this.gemsLeft) : tray;
     }
     /** Changes the way to play. Each keeps its own game, so looking at another one loses nothing. */
@@ -153,10 +166,10 @@ export class Save {
         Object.assign(d, this.adventure ? levelStart(d.level) : classicStart(d.mode, d.best));
         this.write();
     }
-    /** After a finished round: an empty board, without the lesson of the first one. */
+    /** After a finished round: a board that is ready for a combo, without the lesson of the first one. */
     static newRound() {
         this.newBoard();
-        this.data.board = this.data.board.map(() => 0);
+        this.data.board = openingBoard(this.data.size);
         this.dealTray();
         this.write();
     }

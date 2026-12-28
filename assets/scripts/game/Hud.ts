@@ -1,5 +1,5 @@
 import { Label, Node, Sprite, tween, Tween, UITransform, Vec3 } from 'cc';
-import { Art, box, clamp, crown, Egg, FRIENDS, friendFrame, hex, makeNode, onTap, paint, picture, put, text, U } from '../core/Kit';
+import { Art, box, clamp, crown, Egg, FRIENDS, friendFrame, hex, makeNode, onTap, paint, picture, put, resizeBox, text, U } from '../core/Kit';
 import { Layout } from '../core/Layout';
 import { Save } from '../core/Save';
 import { formatNumber, T } from '../core/Text';
@@ -69,12 +69,15 @@ class Plate {
     }
 }
 
-/** The adventure's task, in place of the nest: the number of the level and the gems still to collect. */
+/** The adventure's task, in place of the nest: the number of the level, then the gems still to collect or a bar that fills with points. */
 class Goals {
     readonly node: Node;
     private title: Label;
     private parts: { icon: Sprite; count: Label; done: Sprite }[] = [];
     private shown: number[] = [];
+    private bar: Node;
+    private fill: Sprite;
+    private score: Label;
 
     constructor(parent: Node, openMap: () => void) {
         this.node = makeNode(parent, 'goals');
@@ -86,11 +89,18 @@ class Goals {
             const icon = picture(this.node, `gem${i + 1}`, 14 * U), count = text(this.node, '', 7.4 * U, hex('#4a3524')), done = picture(this.node, 'done', 9 * U);
             this.parts.push({ icon, count, done });
         }
+        this.bar = makeNode(this.node, 'bar');
+        this.score = text(this.bar, '', 6.6 * U, hex('#4a3524'));
+        this.score.node.setPosition(0, 1.4 * U);
+        box(this.bar, 50 * U, 6 * U, 3 * U, hex('#d9e3ea')).node.setPosition(0, -8.6 * U);
+        this.fill = box(this.bar, 50 * U, 6 * U, 3 * U, hex('#ffb800'));
         onTap(this.node, openMap);
     }
     /** Shows a level as it stands, without any flying gems. */
     refresh() {
-        const { goal } = Save.level;
+        const { goal, points } = Save.level;
+        this.bar.active = points > 0;
+        if (points) this.showPoints(Save.data.score);
         this.title.string = `${T.level} ${Save.data.level + 1}`;
         this.parts.forEach((p, i) => {
             const on = i < goal.length;
@@ -102,6 +112,17 @@ class Goals {
             p.done.node.setPosition(x, -10.6 * U);
             this.show(i, Save.data.got[i] || 0);
         });
+    }
+    showPoints(score: number) {
+        const goal = Save.level.points, w = Math.max(6, 50 * Math.min(1, score / goal)) * U;
+        this.score.string = `${formatNumber(Math.min(score, goal))} / ${formatNumber(goal)}`;
+        resizeBox(this.fill, w, 6 * U, 3 * U);
+        this.fill.node.setPosition(w / 2 - 25 * U, -8.6 * U);
+        paint(this.fill, hex(score >= goal ? '#35b65a' : '#ffb800'), 255);
+    }
+    pulse() {
+        Tween.stopAllByTarget(this.score.node);
+        tween(this.score.node).to(0.08, { scale: new Vec3(1.15, 1.15, 1) }, { easing: 'sineOut' }).to(0.2, { scale: new Vec3(1, 1, 1) }, { easing: 'backOut' }).start();
     }
     x(i: number) { return (i - (Save.level.goal.length - 1) / 2) * 18 * U; }
     show(i: number, got: number) {
@@ -243,6 +264,7 @@ export class Hud {
 
     private showScore() {
         const d = Save.data, n = Math.round(this.counted), rolling = this.counted < d.score - 0.5;
+        if (Save.pointsGoal) { this.goals.showPoints(n); return; }
         const beaten = n > d.target && d.target > 0;
         const near = Save.keepsScore && d.target >= 100 && !beaten && d.target - n <= Math.max(200, d.target * 0.12);
         const calm = Effects.gentle, now = Timeline.now;
@@ -262,7 +284,10 @@ export class Hud {
         // The best runs along once it is being beaten
         this.best.set(Math.max(d.target, n), bestColor);
     }
-    pulseScore() { this.score.pulse(); if (Save.data.score > Save.data.target) this.best.pulse(); }
+    pulseScore() {
+        if (Save.pointsGoal) { this.goals.pulse(); return; }
+        this.score.pulse(); if (Save.data.score > Save.data.target) this.best.pulse();
+    }
     bounceEgg() { hop(this.eggPivot); }
     cheer() { this.pals.forEach(p => { if (p.pivot.active) { p.pivot.setPosition(p.pivot.position.x, Layout.top - 40.66 * U); hop(p.pivot, 2, 5.5 * U); } }); }
     pulseGarden() {

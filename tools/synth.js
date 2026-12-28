@@ -74,13 +74,14 @@ function makeSynth(ac) {
       s.connect(f).connect(g).connect(master); s.start(0); s.stop(length);
     },
     /**
-     * Step 1 is one short, dry punch that stays pleasant the hundredth time. Each step adds weight, an echo
-     * and falling crumbs. Step 6 is kept for an emptied board. Echo times match the ones in Effects.ts.
+     * Step 1 is a clean, round pop that stays pleasant the hundredth time. Step 2 is a short punch, and from there
+     * each step adds weight, an echo and falling crumbs. Step 6 is kept for an emptied board. Echo times match the ones in Effects.ts.
      */
     blast(step) {
-      boom(0, step, step === 1 ? 1.5 : 0.8 + step * 0.04, [0.44, 0.6, 0.85, 1.15, 1.4, 1.7][step - 1]);
+      if (step === 1) { tone(320, 95, 0, 0.16, 0.6); tone(640, 190, 0, 0.07, 0.25); noise(0, 0.045, 0.35, 2600); noise(0.02, 0.14, 0.12, 6500, 'highpass'); return; }
+      boom(0, step, step === 2 ? 0.65 : 0.8 + step * 0.04, [0.44, 0.6, 0.85, 1.15, 1.4, 1.7][step - 1]);
       if (step === 6) boom(0.24, 6, 1, 1.7);
-      [0.13, 0.25, 0.38].slice(0, step - 1).forEach((at, i) => boom(at, step * 0.5, 0.55 - i * 0.08, 0.6));
+      [0.13, 0.25, 0.38].slice(0, step - 2).forEach((at, i) => boom(at, step * 0.5, 0.55 - i * 0.08, 0.6));
       for (let i = 0; i < [2, 6, 11, 17, 23, 34][step - 1]; i++) noise(0.12 + Math.random() * (0.1 + step * 0.17), 0.03, 0.35, 2000 + Math.random() * 3500);
     },
     firework() { tone(170, 60, 0, 0.22, 0.3, 'sine', dirt); noise(0, 0.2, 0.35, 1500); for (let i = 0; i < 7; i++) noise(0.08 + Math.random() * 0.4, 0.02, 0.25, 4000 + Math.random() * 3000); },

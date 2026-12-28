@@ -27,8 +27,9 @@ const move = async () => {
 };
 const playLevel = async (most = 70) => { for (let i = 0; i < most && !(await g.run('return M.win.isOpen||M.play.winning')); i++) { if (await g.run('return M.play.clearing')) { await g.sleep(300); continue; } await move(); } return wait('M.win.isOpen'); };
 await move();
+await g.run('Sv.addPoints(Math.round(Sv.pointsGoal*0.6));M.hud.pulseScore()'); await g.sleep(900); await shot('2b-points');
 check('level 1 can be won', await playLevel());
-check('all gems were counted on the way', await g.run('return Sv.levelWon&&Sv.data.got[0]>=3'), await g.run('return Sv.data.got'));
+check('level 1 asks for points and got them', await g.run('return Sv.levelWon&&Sv.pointsGoal>0&&Sv.data.score>=Sv.pointsGoal&&Sv.data.best===12450'), await g.run('return[Sv.data.score,Sv.data.best]'));
 await g.sleep(2300); await shot('3-win');
 const tidied = await g.run('return Sv.data.tidied');
 await g.tapNode('M.win.node.getChildByName("panel").getChildByName("next")'); await g.sleep(700);
@@ -58,7 +59,7 @@ await g.tapNode('M.levels.node.getChildByName("level13")'); await g.sleep(300);
 check('the level in play goes on where it was', await g.run('return !M.levels.isOpen&&Sv.data.got.join()==="1,2,1"'));
 await g.tapNode('M.hud.goals.node'); await g.sleep(300);
 await g.tapNode('M.levels.node.getChildByName("level4")'); await g.sleep(500); await shot('8-level5');
-check('an earlier level can be played again', await g.run('return Sv.data.level===4&&Sv.data.got.join()==="0,0"'));
+check('an earlier level can be played again', await g.run('return Sv.data.level===4&&Sv.data.score===0&&M.hud.goals.bar.active'));
 
 // The last level leads to the list, and closing the app on a won level is safe
 await g.run('Sv.openLevel(23);M.play.showBoard();Sv.data.got=Sv.level.goal.slice();Sv.write();M.play.resume()');

@@ -8,13 +8,15 @@ import { note, Sound, TOP_KEY } from '../core/Sound';
 import { T } from '../core/Text';
 import { Timeline } from '../core/Timeline';
 import { BoardView } from './BoardView';
-import { Effects } from './Effects';
+import { Effects, force } from './Effects';
 import type { Point } from './Effects';
 import { Hud, starsNeeded } from './Hud';
 import { PieceView } from './PieceView';
 
-/** Time the full lines spend charging up before they blow. A plain line goes quickly, a big one builds up. */
-const CHARGE = 380, CHARGE_PLAIN = 240;
+/** How big a clear is, from 1 for a plain line to 5. */
+const powerOf = (lines: number, combo: number) => Math.min(5, lines + combo * 0.5);
+/** Time the full lines spend charging up before they blow. A plain line goes almost at once, a big one builds up. */
+const chargeFor = (power: number) => (power < 2 ? 140 : 200 + force(power) * 180);
 const POPS = 33;
 /** A combo survives this many moves without a clear. */
 const COMBO_MOVES = 3;
@@ -48,10 +50,11 @@ export class GameScreen {
     private lastTouch = 0;
     private combo = 0;
     private sinceClear = 9;
+    /** Moves in a row without a clear. Unlike `sinceClear` it starts at 0 on a new board. */
+    private moved = 0;
     private clearing = false;
     /** The level is won, and its last gems are still in the air. */
     private winning = false;
-    private plainLines = 0;
     private hatching = false;
     private playable: boolean[] = [];
 
@@ -101,7 +104,7 @@ export class GameScreen {
         this.flying = [];
         this.returning = [];
         this.drag = this.hint = null;
-        this.combo = 0;
+        this.combo = this.moved = 0;
         this.sinceClear = 9;
         this.clearing = this.hatching = this.winning = false;
         Sound.setKey(0);
@@ -210,6 +213,7 @@ export class GameScreen {
         Sound.play(`place${key}`);
         Sound.vibrate(26);
         this.sinceClear++;
+        this.moved = move.lines.length ? 0 : this.moved + 1;
         Timeline.after(55, () => move.placed.forEach(k => this.effects.land(Layout.cellX(k), Layout.cellY(k) - o * 0.42, piece.color)));
         if (move.lines.length) {
             this.combo = this.sinceClear <= COMBO_MOVES ? this.combo + 1 : 0;
@@ -224,9 +228,9 @@ export class GameScreen {
                 for (let i = -1; i <= 1; i++) this.effects.smoke(i * 18 * U, Layout.boardY + 2 * U, 2, 0.45);
             }
         }
-        if (Save.keepsScore) this.score(move);
+        if (Save.keepsScore || Save.pointsGoal) this.score(move);
         if (data.tray.every(p => !p)) {
-            Save.dealTray(Math.max(0, COMBO_MOVES - this.sinceClear));
+            Save.dealTray(Math.max(0, COMBO_MOVES - this.sinceClear), this.moved);
             this.dealIn(200);
         }
         if (Save.levelWon) this.win();
@@ -252,7 +256,7 @@ export class GameScreen {
         if (lines) {
             let x = 0, y = 0;
             move.placed.forEach(k => { x += Layout.cellX(k) / move.placed.length; y += Layout.cellY(k) / move.placed.length; });
-            Timeline.after((lines > 1 || this.combo ? CHARGE : CHARGE_PLAIN) + 260, () => this.effects.gain(gain, x, y));
+            Timeline.after(chargeFor(powerOf(lines, this.combo)) + 200, () => this.effects.gain(gain, x, y));
         }
         if (!data.target || before > data.target || data.score <= data.target) return;
         // The old record falls: once per round, after the shout has left
@@ -294,43 +298,43 @@ export class GameScreen {
 
     /** The moment the whole game is about: the lines wake up, swell, glow white, then burst outwards from the last piece. */
     private explode(move: Move) {
-        const now = Timeline.now, lines = move.lines.length, combo = this.combo, power = Math.min(5, lines + combo * 0.5), key = Math.min(combo, TOP_KEY);
+        const now = Timeline.now, lines = move.lines.length, combo = this.combo, empty = Save.data.board.every(v => !v), power = empty ? 5 : powerOf(lines, combo), key = Math.min(combo, TOP_KEY);
         let mx = 0, my = 0;
         move.placed.forEach(k => { mx += Layout.cellX(k) / move.placed.length; my += Layout.cellY(k) / move.placed.length; });
         const tiles = move.cleared.map((k, i) => ({ k, x: Layout.cellX(k), y: Layout.cellY(k), color: colorOf(move.clearedTiles[i]), gem: gemOf(move.clearedTiles[i]) }))
             .sort((a, b) => Math.hypot(a.x - mx, a.y - my) - Math.hypot(b.x - mx, b.y - my));
-        const empty = Save.data.board.every(v => !v), plain = power <= 1 && !empty, charge = plain ? CHARGE_PLAIN : CHARGE;
-        const gap = lines > 1 ? 18 : plain ? 22 : 30, end = charge + tiles.length * gap;
+        const light = power < 2, charge = chargeFor(power);
+        const gap = lines > 1 ? 18 : light ? 20 : 30, end = charge + tiles.length * gap;
         tiles.forEach((t, i) => {
             this.board.blasting.push({ ...t, at: now + charge + i * gap, chargeFrom: now, power });
             Timeline.after(charge + i * gap, () => Sound.play(`pop${Math.min(POPS - 1, key + note(i % 11))}`));
         });
-        Sound.play(plain ? 'chargeShort' : 'charge');
-        Timeline.after(end + 60, () => Sound.play(`line${empty ? 3 : clamp(Math.round(power), 1, 3)}_${key}`));
+        Sound.play(light ? 'chargeShort' : 'charge');
+        Timeline.after(end + 60, () => Sound.play(`line${empty ? 3 : clamp(Math.floor(power), 1, 3)}_${key}`));
 
         Timeline.after(charge, () => {
-            Sound.play(`blast${empty ? 6 : clamp(Math.round(power), 1, 5)}`);
+            Sound.play(`blast${empty ? 6 : Math.floor(power)}`);
             // Music and blast climb together, one semitone for every step of the combo
             Sound.setKey(key);
-            if (plain) Sound.duckMusic(0.4, 0.4); else Sound.duckMusic(empty ? 1.7 : 0.6 + power * 0.16);
-            this.effects.blast(mx, my, empty ? 5 : power, tiles, this.board.wave);
+            if (light) Sound.duckMusic(0.3, 0.55); else Sound.duckMusic(empty ? 1.7 : 0.6 + power * 0.16);
+            this.effects.blast(mx, my, power, tiles, this.board.wave);
             for (const line of move.lines) {
                 const a = line[0], b = line[line.length - 1];
-                this.effects.beam((Layout.cellX(a) + Layout.cellX(b)) / 2, (Layout.cellY(a) + Layout.cellY(b)) / 2, b - a >= Layout.n);
+                this.effects.beam((Layout.cellX(a) + Layout.cellX(b)) / 2, (Layout.cellY(a) + Layout.cellY(b)) / 2, b - a >= Layout.n, power);
             }
             this.hud.bounceEgg();
         });
 
         const [shout, voice] = lines > 2 ? ['Unstoppable', 'unstoppable'] : lines === 2 ? ['Mega', 'mega']
             : combo > 1 && combo % 2 === 0 ? ['Fire', 'onfire'] : Math.random() < 0.5 ? ['Boom', 'boom'] : ['Kaboom', 'kaboom'];
-        // A plain line does not need a cheer every single time
-        const quiet = plain && this.plainLines++ % 2 === 1;
+        // A plain line speaks for itself. The first shout comes with the first combo
+        const quiet = power <= 1;
         Timeline.after(charge + 170, () => {
             // Shout over the half of the board where nothing is exploding
             if (empty) this.effects.banner('ALL CLEAR!', Layout.boardCenterY);
-            else this.effects.shout(shout, combo > 0 ? combo + 1 : 0, Layout.boardY - (my < Layout.boardY - 44 * U ? 24 : 66) * U);
+            else if (!quiet) this.effects.shout(shout, combo > 0 ? combo + 1 : 0, Layout.boardY - (my < Layout.boardY - 44 * U ? 24 : 66) * U, power);
             if (!quiet) Timeline.after(120, () => Sound.say(empty ? 'unstoppable' : voice));
-            if (lines > 1 || combo > 1 || empty) {
+            if (power >= 3) {
                 this.effects.confetti(Layout.left + 4 * U, Layout.boardY - 80 * U, 26, 0.5);
                 this.effects.confetti(Layout.left + 96 * U, Layout.boardY - 80 * U, 26, -0.5);
             }
@@ -341,7 +345,7 @@ export class GameScreen {
             this.hud.cheer();
         });
 
-        if (Save.adventure) { this.sendGems(tiles, now + charge, gap); return; }
+        if (Save.adventure) { if (!Save.pointsGoal) this.sendGems(tiles, now + charge, gap); return; }
         const first = Save.data.stars;
         Save.data.stars += lines;
         move.lines.forEach((line, i) => {
@@ -396,9 +400,9 @@ export class GameScreen {
         });
         const end = 900 + points.length * 34;
         Timeline.after(end, () => {
-            Sound.play('blast4');
+            Sound.play('blast3');
             Sound.duckMusic(1.3);
-            this.effects.blast(0, Layout.boardCenterY, 4, points, this.board.wave);
+            this.effects.blast(0, Layout.boardCenterY, 3, points, this.board.wave);
             this.effects.confetti(0, Layout.boardCenterY, 60);
         });
         data.board = data.board.map(() => 0);

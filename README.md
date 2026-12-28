@@ -10,7 +10,7 @@ Drag blocks onto the board, fill a row or a column, and it blows up. Every line 
 There are no ads and no accounts, and three ways to play:
 
 - **6x6, for small children.** No reading and no losing. When nothing fits any more, the board blows itself up and play goes on.
-- **Adventure.** 24 levels, each a small picture made of tiles. Clear the lines that hold gems until all of them are collected. Nobody loses: a stuck board tidies itself up, but the fewer tidy-ups, the more stars, and those stars hatch the eggs.
+- **Adventure.** 24 levels, each starting from a small picture made of tiles. They take turns: one asks for a score, the next for gems hidden in the lines. Nobody loses: a stuck board tidies itself up, but the fewer tidy-ups, the more stars, and those stars hatch the eggs.
 - **8x8, for everyone else.** Every move scores, several lines at once and combos multiply it, and the best score is kept. When nothing fits, the round is over, with one free continue. The board glows red when it is getting full, and three lights on its frame count the moves left to keep a combo.
 
 All are picked on the title screen, and each keeps its own game in progress.
@@ -19,9 +19,9 @@ All are picked on the title screen, and each keeps its own game in progress.
 
 ## What is inside
 
-- **A dealer on the player's side.** Every deal of three can be placed. The dealer looks at up to 90 random trays, plays each one through, and usually hands out one that keeps the combo going, makes room on a crowded board or empties it. On the scored board it lets go slowly as the score rises. Tests play hundreds of games on each run to check this.
+- **A dealer on the player's side.** Every deal of three can be placed. The dealer looks at up to 90 random trays, plays each one through, and usually hands out one that keeps the combo going, makes room on a crowded board or empties it. It tries hardest at the start of a round and after a dry spell, so that combos come early. On the scored board it lets go slowly as the score rises. Tests play hundreds of games on each run to check this.
 - **Music that climbs with the combo.** Each step from combo 1 to 9 lifts the music by one semitone and adds a bit of rhythm. From 10 on it stays there. Blasts, chords and bells are transposed with it, so everything stays in tune. Losing the combo brings the music home.
-- **A blast in stages.** The line wakes up, swells and glows, then bursts outwards from the last piece with a short freeze, screen shake and a shock wave through the remaining tiles. A plain line is one quick punch. Follow-up explosions, fireworks and longer sounds join in step by step for several lines at once and for combos, and the biggest one is kept for an empty board.
+- **A blast in stages.** The line wakes up, swells and glows, then bursts outwards from the last piece with a short freeze, screen shake and a shock wave through the remaining tiles. A plain line is a crisp little pop that stays on the board. Flash, shouts, follow-up explosions and fireworks join in step by step for several lines at once and for combos, and the biggest show is kept for an empty board.
 - **Particles from a pool.** Up to 700 sprites, all from one atlas. If the frame rate drops, small particles go first.
 - **Help without words.** Tiles wake up when a line needs one more block, the missing cell glows, and a hand shows a good move after a few seconds.
 - **Settings for parents** behind a one-second hold: board size, sound, voice, music, vibration, a gentle mode without flashes, and a break reminder. Vietnamese and English.

@@ -5,7 +5,7 @@ import { almostFull, colorOf, gemOf, SHAPES } from '../core/Rules';
 import type { Piece } from '../core/Rules';
 import { Save } from '../core/Save';
 import { Timeline } from '../core/Timeline';
-import { Effects } from './Effects';
+import { Effects, force } from './Effects';
 
 export interface BlastTile { k: number; x: number; y: number; color: number; gem: number; at: number; chargeFrom: number; power: number }
 export interface Highlight { cells: Set<number>; lines: number[][] }
@@ -239,7 +239,7 @@ export class BoardView {
     /** Charging tiles swell, shake and turn white while the rest of the board goes dark. */
     private updateBlast(now: number) {
         const o = Layout.cell, calm = Effects.gentle, from = this.blasting.reduce((m, b) => Math.min(m, b.chargeFrom), Infinity);
-        paint(this.dim, hex('#061028'), this.blasting.length ? 0.55 * smooth((now - from - 60) / 220) * 255 : 0);
+        paint(this.dim, hex('#061028'), this.blasting.length ? (0.08 + 0.47 * force(this.blasting[0].power)) * smooth((now - from - 60) / 220) * 255 : 0);
         this.blasting = this.blasting.filter(b => {
             if (now < b.at) return true;
             this.effects.breakTile(b.x, b.y, b.color, b.power);
@@ -247,7 +247,7 @@ export class BoardView {
         });
         this.blasting.forEach((b, i) => {
             while (this.charging.length <= i) this.charging.push({ tile: picture(this.layers.blast, 'tile1b', o), white: picture(this.layers.blast, 'tileWhite', o), gem: picture(this.layers.blast, 'gem1', o * 0.74) });
-            const c = this.charging[i], k = smooth((now - b.chargeFrom - 80) / 240), d = this.drops[b.k], a = d ? (now - d.t) / FALL : 1;
+            const c = this.charging[i], strong = b.power >= 2, k = smooth((now - b.chargeFrom - (strong ? 80 : 40)) / (strong ? 240 : 100)) * (strong ? 1 : 0.6), d = this.drops[b.k], a = d ? (now - d.t) / FALL : 1;
             let x = b.x, y = b.y;
             if (d && a < 1) { x += d.dx * (1 - a * a); y += d.dy * (1 - a * a); }
             if (!calm) { x += Math.sin(now / 9 + b.k * 2) * o * 0.09 * k; y += Math.cos(now / 11 + b.k * 3) * o * 0.09 * k; }

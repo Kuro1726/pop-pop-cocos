@@ -29,6 +29,8 @@ const WHITE = new Color(255, 255, 255);
 const SHOUTS: Record<string, [number, number]> = { Boom: [170, 1], Kaboom: [145, 1], Fire: [138, 1], Mega: [150, 2], Unstoppable: [104, 1] };
 
 const calmDevice = sys.isBrowser && 'matchMedia' in window ? matchMedia('(prefers-reduced-motion:reduce)') : null;
+/** 0 for a plain line, 1 for the biggest blast. Most clears are small, so the show has to be earned. */
+export const force = (power: number) => clamp((power - 1) / 4, 0, 1);
 const easeOut = (k: number) => 1 - (1 - k) ** 3;
 
 /** Particles, screen shake, flash and shouts. Everything that makes a blast feel like one. */
@@ -47,7 +49,7 @@ export class Effects {
     private shakeNow: { t: number; size: number; life: number } | null = null;
     private flashNow: { t: number; alpha: number } | null = null;
     private lastFlash = -9999;
-    private shoutNow: { t: number; y: number; landed: boolean } | null = null;
+    private shoutNow: { t: number; y: number; landed: boolean; force: number } | null = null;
 
     /** `world` is what shakes. `overlay` stays still. */
     constructor(private world: Node, parent: Node, overlay: Node) {
@@ -100,49 +102,48 @@ export class Effects {
 
     /** One tile breaking: four big quarters, crumbs and stars. */
     breakTile(x: number, y: number, color: number, power: number) {
-        const o = Layout.cell, speed = o * (10 + power * 1.8), calm = Effects.gentle;
-        this.add('glow', { x, y, size: o * 4.2, life: 300 });
+        const o = Layout.cell, f = force(power), speed = o * (6 + f * 13), calm = Effects.gentle;
+        this.add('glow', { x, y, size: o * (2.2 + f * 2), life: 220 + f * 80 });
         for (let i = 0; i < 4; i++) {
             const a = Math.atan2(i > 1 ? -1 : 1, i % 2 ? 1 : -1) + rand(-0.45, 0.45), v = speed * rand(0.6, 1.3);
             this.add('shard', { x: x + (i % 2 ? 0.22 : -0.22) * o, y: y - (i > 1 ? 0.22 : -0.22) * o, vx: Math.cos(a) * v, vy: Math.sin(a) * v + o * 4,
-                frame: `quarter${color}_${i}`, size: o * rand(0.46, 0.66), life: rand(850, 1200), spin: rand(-11, 11) });
+                frame: `quarter${color}_${i}`, size: o * rand(0.36, 0.5) * (1 + f * 0.32), life: rand(500, 700) * (1 + f * 0.7), spin: rand(-11, 11) });
         }
-        for (let i = 0; i < (calm ? 3 : 9); i++) {
+        for (let i = 0; i < (calm ? 2 : 2 + f * 7); i++) {
             const a = rand(0, 6.3), v = speed * rand(0.5, 1.8);
-            this.add('drop', { x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v + o * 3, color: COLORS[color][i % 2], size: o * rand(0.14, 0.4), life: rand(520, 900) });
+            this.add('drop', { x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v + o * 3, color: COLORS[color][i % 2], size: o * rand(0.14, 0.4) * (0.7 + f * 0.3), life: rand(400, 620) * (1 + f * 0.45) });
         }
-        for (let i = 0; i < 3; i++) {
+        for (let i = 0; i < 1 + f * 2; i++) {
             const a = rand(0, 6.3), v = speed * rand(0.6, 1.6);
             this.add('star', { x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v + o * 2, color: '#fff3b0', size: o * 0.34, life: 720, angle: rand(0, 6) });
         }
     }
 
     /**
-     * The main blast. One plain line (power 1) is a single punch. Follow-up explosions, fireworks and smoke join in
-     * with every step up to 5, so that a long combo has somewhere to grow to. `push` moves the tiles that are still on the board.
+     * The main blast. One plain line (power 1) is a crisp pop that stays on the board. Flash and smoke join in at 2, rays,
+     * tiles in the face and follow-up explosions at 3, fireworks at 4, so that a long combo has somewhere to grow to. `push` moves the tiles that are still on the board.
      */
     blast(x: number, y: number, power: number, points: Point[], push: (x: number, y: number, power: number) => void) {
-        const o = Layout.cell, calm = Effects.gentle, now = Timeline.now;
+        const o = Layout.cell, calm = Effects.gentle, now = Timeline.now, f = force(power), step = Math.floor(power);
         if (!calm) {
             // Flashes are kept apart: a rapid series is unpleasant for small children
-            if (now - this.lastFlash > 900) { this.flashNow = { t: now, alpha: 0.2 + power * 0.085 }; this.lastFlash = now; }
-            this.shake(1.6 + power * 0.9, 380 + power * 118);
-            this.slowUntil = now + 45 + power * 10;
+            if (step > 1 && now - this.lastFlash > 900) { this.flashNow = { t: now, alpha: 0.06 + (power - 2) * 0.17 }; this.lastFlash = now; }
+            this.shake(0.5 + f * 5.6, 220 + f * 750);
+            if (step > 2) this.slowUntil = now + 45 + power * 10;
         }
-        push(x, y, power);
-        this.add('rays', { x, y, size: Layout.height * 2, life: 520, angle: rand(0, 6) });
-        this.add('glow', { x, y, size: o * (9 + power * 1.6), life: 460 });
-        this.add('ring', { x, y, size: o * (6 + power), life: 520 });
-        this.add('ring', { x, y, size: o * (4.5 + power), life: 700, color: '#ffd43a' });
-        this.smoke(x, y, calm ? 4 : 6 + power * 5, 1);
+        push(x, y, 0.35 + f * 4.65);
+        if (step > 2) this.add('rays', { x, y, size: Layout.height * 2, life: 520, angle: rand(0, 6) });
+        this.add('glow', { x, y, size: o * (4 + f * 13), life: 300 + f * 160 });
+        this.add('ring', { x, y, size: o * (2.6 + f * 8.4), life: 360 + f * 160 });
+        if (step > 1) this.add('ring', { x, y, size: o * (2 + f * 7.5), life: 700, color: '#ffd43a' });
+        if (step > 1) this.smoke(x, y, calm ? 4 : f * 31, 1);
         // A few tiles fly straight at the player
-        for (let i = 0; i < (calm ? 0 : power * 2.1); i++) {
+        for (let i = 0; i < (calm ? 0 : (step - 2) * 3); i++) {
             const p = pickOne(points), a = rand(0, 6.3), v = Math.min(Layout.width, 100 * U) * 0.75;
             this.add('fly', { x: p.x, y: p.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, frame: `tile${p.color}b`, size: o * rand(2.4, 4), life: rand(620, 880), delay: i * 35, angle: rand(0, 6), spin: rand(-6, 6) });
         }
         // Follow-up explosions
-        const step = Math.round(power);
-        [130, 250, 380].slice(0, calm ? Math.min(1, step - 1) : step - 1).forEach(ms => Timeline.after(ms, () => {
+        [130, 250, 380].slice(0, clamp(step - 2, 0, calm ? 1 : 3)).forEach(ms => Timeline.after(ms, () => {
             const p = pickOne(points), X = p.x + rand(-0.5, 0.5) * o, Y = p.y + rand(-0.5, 0.5) * o;
             this.shake(1.5 + power * 0.4, 380);
             push(X, Y, 0.6);
@@ -154,8 +155,8 @@ export class Effects {
                 this.add('drop', { x: X, y: Y, vx: Math.cos(a) * v, vy: Math.sin(a) * v + o * 5, color: FIRE[j % 3], size: o * rand(0.16, 0.4), life: rand(600, 1000) });
             }
         }));
-        for (let i = 0; i < (calm ? Math.min(1, step - 1) : (step - 1) * 1.75); i++) Timeline.after(430 + i * 170, () => this.firework(i));
-        Sound.vibrate(step > 1 ? [130, 25, 80, 25, 60 + power * 30] : 90);
+        for (let i = 0; i < (calm ? Math.min(1, step - 3) : (step - 3) * 3.5); i++) Timeline.after(430 + i * 170, () => this.firework(i));
+        Sound.vibrate(step > 2 ? [130, 25, 80, 25, 60 + power * 30] : step > 1 ? 70 : 32);
     }
 
     firework(i: number) {
@@ -169,7 +170,7 @@ export class Effects {
     }
 
     /** A light that sweeps the whole screen along a cleared line. */
-    beam(x: number, y: number, vertical: boolean) { this.add('beam', { x, y, vertical, size: Layout.cell * 3.2, life: 420 }); }
+    beam(x: number, y: number, vertical: boolean, power: number) { this.add('beam', { x, y, vertical, size: Layout.cell * (1.3 + force(power) * 1.9), life: 300 + force(power) * 120 }); }
 
     smoke(x: number, y: number, count: number, k: number) {
         const o = Layout.cell;
@@ -208,11 +209,11 @@ export class Effects {
         if (size * U > left) this.shakeNow = { t: now, size: size * U, life };
     }
 
-    shout(name: string, combo: number, y: number) {
-        const [fontSize, lines] = SHOUTS[name], node = this.shoutNode;
+    shout(name: string, combo: number, y: number, power: number) {
+        const size = 0.55 + force(power) * 0.45, [fontSize, lines] = SHOUTS[name], node = this.shoutNode;
         node.destroyAllChildren();
         const word = picture(node, `shout${name}`, 100), full = word.spriteFrame!.originalSize;
-        const k = Math.min(24 * U / fontSize, 90 * U / (full.width - fontSize * 0.5));
+        const k = size * Math.min(24 * U / fontSize, 90 * U / (full.width - fontSize * 0.5));
         word.node.setScale(full.width * k / 100, full.width * k / 100);
         if (combo > 1) {
             const parts = ['combo', ...String(combo).split('').map(d => `digit${d}`)].map(f => Art.frame(f)), rim = 36;
@@ -225,7 +226,7 @@ export class Effects {
         }
         node.angle = 4;
         opacityOf(node).opacity = 0;
-        this.shoutNow = { t: Timeline.now, y, landed: false };
+        this.shoutNow = { t: Timeline.now, y, landed: false, force: force(power) };
     }
 
     /** A line of text that slams in like a shout, with the crown above it. */
@@ -236,7 +237,7 @@ export class Effects {
         crown(node, 20 * U).setPosition(0, size * 0.6 + 9 * U);
         node.angle = 0;
         opacityOf(node).opacity = 0;
-        this.shoutNow = { t: Timeline.now, y, landed: false };
+        this.shoutNow = { t: Timeline.now, y, landed: false, force: 1 };
     }
     /** "+300" rising from the blast. */
     gain(n: number, x: number, y: number) {
@@ -344,11 +345,11 @@ export class Effects {
         const t = now - s.t, enter = clamp(t / 120, 0, 1) ** 2, leave = smooth((t - 1050) / 260);
         if (enter >= 1 && !s.landed) {
             s.landed = true;
-            this.shake(2.4, 320);
-            this.add('ring', { x: 0, y: s.y, size: 46 * U, life: 380 });
+            if (s.force > 0.2) this.shake(2.4 * s.force, 320);
+            this.add('ring', { x: 0, y: s.y, size: (14 + 32 * s.force) * U, life: 380 });
         }
         if (leave >= 1) { this.shoutNow = null; node.destroyAllChildren(); return; }
-        const buzz = Effects.gentle ? 0 : Math.max(0, 1 - (t - 120) / 420) * 1.3 * U, zoom = 3.2 - 2.2 * enter;
+        const buzz = Effects.gentle ? 0 : Math.max(0, 1 - (t - 120) / 420) * 1.3 * s.force * U, zoom = 1 + (0.6 + 1.6 * s.force) * (1 - enter);
         node.setPosition(Math.sin(t / 13) * buzz, s.y + leave * 8 * U + Math.cos(t / 11) * buzz);
         node.setScale(zoom, zoom);
         opacityOf(node).opacity = 255 * enter * (1 - leave);
