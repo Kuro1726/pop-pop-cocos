@@ -22,6 +22,7 @@ All are picked on the title screen, and each keeps its own game in progress.
 - **A dealer on the player's side.** Every deal of three can be placed. The dealer looks at up to 90 random trays, plays each one through, and usually hands out one that keeps the combo going, makes room on a crowded board or empties it. It tries hardest at the start of a round and after a dry spell, so that combos come early. On the scored board it lets go slowly as the score rises. Tests play hundreds of games on each run to check this.
 - **Music that climbs with the combo.** Each step from combo 1 to 9 lifts the music by one semitone and adds a bit of rhythm. From 10 on it stays there. Blasts, chords and bells are transposed with it, so everything stays in tune. Losing the combo brings the music home.
 - **A blast in stages.** The line wakes up, swells and glows, then bursts outwards from the last piece with a short freeze, screen shake and a shock wave through the remaining tiles. A plain line is a crisp little pop that stays on the board. Flash, shouts, follow-up explosions and fireworks join in step by step for several lines at once and for combos, and the biggest show is kept for an empty board.
+- **Sleepy tiles.** The tiles doze until something happens: neighbours open their eyes when a piece hovers beside them and jump when it lands, tiles in the way shake their heads, everybody left cheers when a level is won, and a lost board falls asleep. The line that decides a level gets its own build-up, with the music held back and the camera leaning in.
 - **Particles from a pool.** Up to 700 sprites, all from one atlas. If the frame rate drops, small particles go first.
 - **Help without words.** Tiles wake up when a line needs one more block, the missing cell glows, and a hand shows a good move after a few seconds.
 - **Settings for parents** behind a one-second hold: board size, sound, voice, music, vibration, a gentle mode without flashes, and a break reminder. Vietnamese and English.
@@ -53,6 +54,7 @@ node tools/checks.mjs          # parents' gate, two fingers, sound off, stuck bo
 node tools/score.mjs 390 844 temp/score   # score, record, continue and new game on the 8x8 board
 node tools/adventure.mjs 390 844 temp/adventure   # gems, winning, list of levels, saves from 1.2
 node tools/screens.mjs 390 844 temp/screens
+node tools/moments.mjs temp/moments   # film strips of entering, clearing, winning and losing
 sh tools/publish.sh            # puts the build on GitHub Pages
 ```
 

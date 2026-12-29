@@ -110,8 +110,12 @@ export class Sound {
         if (Math.abs(goal - now) > 0.005) this.music.volume = now + (goal - now) * Math.min(1, dt / (goal < now ? 0.04 : 0.35));
         if (changing && this.music.volume < 0.25) this.changeKey();
     }
-    static vibrate(pattern: number | number[]) {
+    /** Milliseconds, and strength up to 255. Only the Android app can set the strength, a browser just switches the motor on and off. */
+    static vibrate(pattern: number | number[], strength: number | number[] = 130) {
         if (!Save.data.vibrate || !sys.isBrowser) return;
+        const steps = Array.isArray(pattern) ? pattern : [pattern];
+        const app = (window as any).Haptic;
+        if (app) { app.play(steps.join(), steps.map((_, i) => (Array.isArray(strength) ? strength[i] : i % 2 ? 0 : strength)).join()); return; }
         try { navigator.vibrate && navigator.vibrate(pattern); } catch (e) { /* not supported */ }
     }
 }

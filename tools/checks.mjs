@@ -73,6 +73,13 @@ await g.run('Sv.data.board=Sv.data.board.map(()=>0);Sv.data.tray=[{shape:0,color
 check('a lost combo brings the music home', (await music()).join() === 'music,true', (await music()).join());
 await g.sleep(1500);
 
+// A piece let go on top of other tiles: they shake their heads, and it goes home
+await g.run('window.buzz=[];window.Haptic={play:(t,s)=>buzz.push([t,s])};Sv.data.board=Array.from({length:36},(_,k)=>(k%6+Math.floor(k/6))%2?1:0);Sv.data.tray=[{shape:5,color:1},{shape:0,color:5},null];M.play.checkPlayable();Sv.data.board=Sv.data.board.slice()'); await g.sleep(100);
+await g.drag(...(await g.run('return route(0,{x:2,y:2})')), { ms: 80 }); await g.sleep(60);
+check('tiles in the way are pointed out', await g.run('return Object.keys(M.play.board.refused).length===2&&!!Sv.data.tray[0]'), await g.run('return Object.keys(M.play.board.refused)'));
+check('the Android app gets vibration with a strength', await g.run('return buzz.length>1&&buzz.every(([t,s])=>t.split(",").length===s.split(",").length&&s.split(",").every(v=>+v>=0&&+v<=255))'), await g.run('return buzz'));
+await g.run('delete window.Haptic'); await g.sleep(500);
+
 // The baby only laughs at the rare big moments, not at clears
 const laugh = () => g.run("Snd.lastLaugh='';Snd.laugh();return Snd.lastLaugh");
 await g.run('Sv.data.stars=0;M.hud.starsShown=0;Snd.lastLaugh=""');

@@ -13,7 +13,7 @@ const STEP = 60 / 116 / 2;
 
 // name: [seconds, call, gain]
 const clips = {
-  pick: [0.2, 'pick()'], tick: [0.05, 'tick()'], back: [0.2, 'back()'], tap: [0.5, 'tap()'], lost: [0.45, 'lost()'],
+  pick: [0.2, 'pick()'], tick: [0.05, 'tick()'], back: [0.2, 'back()'], nope: [0.28, 'nope()'], tap: [0.5, 'tap()'], lost: [0.45, 'lost()'],
   charge: [0.4, 'charge(0.38)'], chargeShort: [0.21, 'charge(0.14)'], firework: [0.6, 'firework()'], hatch: [1.4, 'hatch()'], win: [1.8, 'win()'],
   music: [52, 'music(192)'],
 };

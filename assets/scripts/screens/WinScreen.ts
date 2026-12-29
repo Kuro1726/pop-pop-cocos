@@ -32,7 +32,7 @@ export class WinScreen extends Screen {
         for (let i = 0; i < stars; i++) Timeline.after(350 + i * 300, () => {
             if (!this.isOpen) return;
             Sound.bell(5 + i * 2);
-            Sound.vibrate(30);
+            Sound.vibrate(20, 120 + i * 60);
             this.effects.add('ring', { x: (i - 1) * 23 * U, y: 0, color: '#ffd43a', size: 15 * U, life: 420 });
         });
         Timeline.after(500, () => { if (this.isOpen) hop(this.friend, stars, 6 * U); });

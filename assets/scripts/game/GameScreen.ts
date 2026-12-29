@@ -3,6 +3,7 @@ import { box, clamp, COLORS, hex, makeNode, opacityOf, paint, picture, rand, smo
 import { Layout } from '../core/Layout';
 import { bestSpot, canMove, colorOf, fits, gemOf, play, points, SHAPES } from '../core/Rules';
 import type { Move, Piece } from '../core/Rules';
+import { isWon } from '../core/Levels';
 import { Save } from '../core/Save';
 import { note, Sound, TOP_KEY } from '../core/Sound';
 import { T } from '../core/Text';
@@ -17,6 +18,8 @@ import { PieceView } from './PieceView';
 const powerOf = (lines: number, combo: number) => Math.min(5, lines + combo * 0.5);
 /** Time the full lines spend charging up before they blow. A plain line goes almost at once, a big one builds up. */
 const chargeFor = (power: number) => (power < 2 ? 140 : 200 + force(power) * 180);
+/** The line that wins a level takes its time. */
+const FINAL_CHARGE = 760;
 const POPS = 33;
 /** A combo survives this many moves without a clear. */
 const COMBO_MOVES = 3;
@@ -49,6 +52,7 @@ export class GameScreen {
     private hint: { slot: number; x: number; y: number; since: number } | null = null;
     private lastTouch = 0;
     private combo = 0;
+    private lastCharge = 0;
     private sinceClear = 9;
     /** Moves in a row without a clear. Unlike `sinceClear` it starts at 0 on a new board. */
     private moved = 0;
@@ -57,6 +61,9 @@ export class GameScreen {
     private winning = false;
     private hatching = false;
     private playable: boolean[] = [];
+    /** A board nobody has seen yet: its tiles still have to tumble in. */
+    private fresh = true;
+    private trayPeek = { slot: -1, t: 0, next: 0 };
 
     constructor(parent: Node, private hud: Hud, private effects: Effects, effectsLayer: Node, private onHatch: () => void, private onRoundEnd: () => void, private onWin: () => void) {
         this.node = makeNode(parent, 'game');
@@ -89,7 +96,6 @@ export class GameScreen {
     newRound() {
         Save.newRound();
         this.reset();
-        this.dealIn(150);
     }
     /** The free continue: the board blows up, the score stays. */
     continueRound() {
@@ -106,6 +112,7 @@ export class GameScreen {
         this.drag = this.hint = null;
         this.combo = this.moved = 0;
         this.sinceClear = 9;
+        this.fresh = true;
         this.clearing = this.hatching = this.winning = false;
         Sound.setKey(0);
         this.hud.starsShown = Math.min(Save.data.stars, starsNeeded());
@@ -144,7 +151,7 @@ export class GameScreen {
         this.returning = this.returning.filter(r => r.slot !== slot);
         this.drag = { slot, touch: e.getID() || 0, startX: x, startY: y, fingerX: x, fingerY: y, x, y, since: Timeline.now, moved: false, spot: null, tilt: 0, lastX: x, lastY: y, grow: 0 };
         Sound.play('pick');
-        Sound.vibrate(14);
+        Sound.vibrate(12, 80);
     }
     private onTouchMove(e: EventTouch) {
         const d = this.drag;
@@ -164,13 +171,25 @@ export class GameScreen {
             this.drag = null;
             this.board.highlight = null;
             this.place(d.slot, d.spot.x, d.spot.y, d.x, d.y);
-        } else this.sendHome(d);
+        } else {
+            const blocked = e.type === Input.EventType.TOUCH_END && d.moved ? this.inTheWay(d) : [];
+            this.sendHome(d, blocked.length > 0);
+            this.board.refuse(blocked);
+        }
     }
-    private sendHome(d: Drag) {
+    /** The tiles under a piece that was let go where it does not fit. */
+    private inTheWay(d: Drag): number[] {
+        const s = SHAPES[Save.data.tray[d.slot]!.shape], o = Layout.cell, n = Layout.n;
+        const x = Math.round((d.x - Layout.boardX) / o - s.w / 2), y = Math.round((Layout.boardY - d.y) / o - s.h / 2);
+        if (x < 0 || y < 0 || x > n - s.w || y > n - s.h) return [];
+        return s.cells.map(([i, j]) => (y + j) * n + x + i).filter(k => Save.data.board[k]);
+    }
+    private sendHome(d: Drag, refused = false) {
         this.drag = null;
         this.board.highlight = null;
         this.returning.push({ slot: d.slot, x: d.x, y: d.y, since: Timeline.now });
-        Sound.play('back');
+        Sound.play(refused ? 'nope' : 'back');
+        if (refused) Sound.vibrate([14, 45, 14], 110);
     }
 
     /** The piece floats above the finger so the finger does not hide it, and snaps to the nearest legal spot. */
@@ -195,8 +214,8 @@ export class GameScreen {
         if (move.lines.length) {
             this.board.highlight = { cells: new Set(move.cleared), lines: move.lines };
             Sound.play('ready');
-            Sound.vibrate([14, 20, 14]);
-        } else { Sound.play('tick'); Sound.vibrate(5); }
+            Sound.vibrate([12, 30, 14], [70, 0, 120]);
+        } else { Sound.play('tick'); Sound.vibrate(8, 45); }
     }
 
     // ---------- Placing and clearing ----------
@@ -211,7 +230,8 @@ export class GameScreen {
         this.board.sink(U * (1.4 + s.cells.length * 0.22));
         this.board.wave(cx, cy, 0.05 + s.cells.length * 0.022, 55);
         Sound.play(`place${key}`);
-        Sound.vibrate(26);
+        this.board.startle(move.placed);
+        Sound.vibrate(18, 130);
         this.sinceClear++;
         this.moved = move.lines.length ? 0 : this.moved + 1;
         Timeline.after(55, () => move.placed.forEach(k => this.effects.land(Layout.cellX(k), Layout.cellY(k) - o * 0.42, piece.color)));
@@ -238,6 +258,13 @@ export class GameScreen {
         this.checkPlayable();
         Save.write();
     }
+    /** A new board: tiles first, then the three pieces. Nothing here blocks the player. */
+    private enter() {
+        this.fresh = false;
+        const ms = this.board.arrive();
+        for (let t = 190; t < ms; t += 75) Timeline.after(t, () => Sound.play('tick', 0.7));
+        this.dealIn(Math.min(ms, 450) * 0.6 + 100);
+    }
     private dealIn(ms: number) {
         for (let i = 0; i < 3; i++) {
             this.appearAt[i] = Timeline.now + ms + i * 110;
@@ -252,11 +279,22 @@ export class GameScreen {
         const data = Save.data, lines = move.lines.length, before = data.score;
         const gain = points(move.placed.length, lines, this.combo, move.board.every(v => !v));
         Save.addPoints(gain);
-        this.hud.pulseScore();
-        if (lines) {
+        if (!lines) this.hud.pulseScore();
+        else {
             let x = 0, y = 0;
             move.placed.forEach(k => { x += Layout.cellX(k) / move.placed.length; y += Layout.cellY(k) / move.placed.length; });
-            Timeline.after(chargeFor(powerOf(lines, this.combo)) + 200, () => this.effects.gain(gain, x, y));
+            const charge = this.lastCharge;
+            Timeline.after(charge + 200, () => this.effects.gain(gain, x, y));
+            // The points travel to where they are counted
+            const count = clamp(2 + lines + this.combo, 3, 7), wait = 260;
+            this.hud.waitForSparks(charge + wait + 620);
+            for (let i = 0; i < count; i++) {
+                const a = i / count * 6.283;
+                this.flying.push({
+                    x: x + Math.cos(a) * 9 * U, y: y + Math.sin(a) * 9 * U, at: Timeline.now + charge + i * 45, wait, size: 5 * U / 100, to: () => ({ ...this.hud.scoreSpot, size: 2.6 * U / 100 }),
+                    landed: () => { this.hud.pulseScore(); Sound.play('tick', 0.6); }, sprite: this.flyingSprite('dot', 100, '#ffd43a'),
+                });
+            }
         }
         if (!data.target || before > data.target || data.score <= data.target) return;
         // The old record falls: once per round, after the shout has left
@@ -265,8 +303,17 @@ export class GameScreen {
             Sound.play('hatch');
             Sound.duckMusic(1.4);
             this.effects.confetti(0, Layout.boardCenterY, 80);
+            this.board.cheer(2);
             for (let i = 0; i < 4; i++) Timeline.after(200 + i * 220, () => this.effects.firework(i));
         });
+    }
+
+    /** This move completes the level. */
+    private decides(move: Move): boolean {
+        if (!Save.adventure || !move.lines.length) return false;
+        const got = Save.data.got.slice();
+        move.clearedTiles.forEach(t => { if (gemOf(t)) got[gemOf(t) - 1]++; });
+        return isWon(Save.level, got, Save.data.score + points(move.placed.length, move.lines.length, this.combo, move.board.every(v => !v)));
     }
 
     /** Every gem is home. Waits for the show to finish, then hands over to the winner's screen. */
@@ -291,25 +338,32 @@ export class GameScreen {
         if (this.hatching || !this.active || this.flying.length || this.board.blasting.length || this.effects.shouting) { Timeline.after(300, () => this.endRound()); return; }
         // Show why first: every piece shakes its head
         for (let i = 0; i < 3; i++) if (Save.data.tray[i]) Timeline.after(i * 170, () => { this.wobbleAt[i] = Timeline.now; Sound.play('back'); });
-        Sound.vibrate([30, 60, 30]);
-        this.board.wave(0, Layout.slotY, 0.4);
-        Timeline.after(1000, () => (this.active ? this.onRoundEnd() : this.endRound()));
+        Sound.vibrate([25, 60, 25], 150);
+        // Then the board gives up and dozes off
+        Timeline.after(420, () => { this.board.doze(); Sound.play('lost'); });
+        Timeline.after(1500, () => (this.active ? this.onRoundEnd() : this.endRound()));
     }
 
     /** The moment the whole game is about: the lines wake up, swell, glow white, then burst outwards from the last piece. */
     private explode(move: Move) {
-        const now = Timeline.now, lines = move.lines.length, combo = this.combo, empty = Save.data.board.every(v => !v), power = empty ? 5 : powerOf(lines, combo), key = Math.min(combo, TOP_KEY);
+        const now = Timeline.now, lines = move.lines.length, combo = this.combo, empty = Save.data.board.every(v => !v), final = this.decides(move), power = empty ? 5 : Math.max(final ? 4 : 0, powerOf(lines, combo)), key = Math.min(combo, TOP_KEY);
         let mx = 0, my = 0;
         move.placed.forEach(k => { mx += Layout.cellX(k) / move.placed.length; my += Layout.cellY(k) / move.placed.length; });
         const tiles = move.cleared.map((k, i) => ({ k, x: Layout.cellX(k), y: Layout.cellY(k), color: colorOf(move.clearedTiles[i]), gem: gemOf(move.clearedTiles[i]) }))
             .sort((a, b) => Math.hypot(a.x - mx, a.y - my) - Math.hypot(b.x - mx, b.y - my));
-        const light = power < 2, charge = chargeFor(power);
+        const light = power < 2, charge = this.lastCharge = final ? FINAL_CHARGE : chargeFor(power);
         const gap = lines > 1 ? 18 : light ? 20 : 30, end = charge + tiles.length * gap;
         tiles.forEach((t, i) => {
-            this.board.blasting.push({ ...t, at: now + charge + i * gap, chargeFrom: now, power });
+            this.board.blasting.push({ ...t, at: now + charge + i * gap, chargeFrom: now, power, swell: final ? FINAL_CHARGE - 160 : 0 });
             Timeline.after(charge + i * gap, () => Sound.play(`pop${Math.min(POPS - 1, key + note(i % 11))}`));
         });
-        Sound.play(light ? 'chargeShort' : 'charge');
+        if (final) {
+            // The deciding line: the music holds its breath, the camera leans in
+            Sound.duckMusic(charge / 1000 - 0.1, 0);
+            this.effects.focus(mx, my, charge);
+            Timeline.after(charge - 380, () => Sound.play('charge'));
+            Timeline.after(end + 420, () => this.board.cheer(2));
+        } else Sound.play(light ? 'chargeShort' : 'charge');
         Timeline.after(end + 60, () => Sound.play(`line${empty ? 3 : clamp(Math.floor(power), 1, 3)}_${key}`));
 
         Timeline.after(charge, () => {
@@ -325,7 +379,7 @@ export class GameScreen {
             this.hud.bounceEgg();
         });
 
-        const [shout, voice] = lines > 2 ? ['Unstoppable', 'unstoppable'] : lines === 2 ? ['Mega', 'mega']
+        const [shout, voice] = final || lines > 2 ? ['Unstoppable', 'unstoppable'] : lines === 2 ? ['Mega', 'mega']
             : combo > 1 && combo % 2 === 0 ? ['Fire', 'onfire'] : Math.random() < 0.5 ? ['Boom', 'boom'] : ['Kaboom', 'kaboom'];
         // A plain line speaks for itself. The first shout comes with the first combo
         const quiet = power <= 1;
@@ -357,8 +411,9 @@ export class GameScreen {
             });
         });
     }
-    private flyingSprite(frame: string, w: number) {
+    private flyingSprite(frame: string, w: number, color = '#ffffff') {
         const sprite = picture(this.starLayer, frame, w);
+        paint(sprite, hex(color), 255);
         sprite.node.active = false;
         return sprite;
     }
@@ -386,6 +441,7 @@ export class GameScreen {
     private clearBoard() {
         if (this.hatching) { Timeline.after(500, () => this.clearBoard()); return; }
         this.letGo();
+        this.board.awaken();
         const data = Save.data, now = Timeline.now, points: Point[] = [];
         Sound.say('cleanup');
         Sound.setKey(0);
@@ -447,6 +503,7 @@ export class GameScreen {
 
     update(dt: number) {
         const now = Timeline.now;
+        if (this.fresh && this.active) this.enter();
         if (this.drag) this.followFinger(this.drag);
         const d = this.drag, held = d ? Save.data.tray[d.slot] : null;
         this.board.ghost = d && d.spot && held ? { piece: held, ...d.spot } : null;
@@ -463,6 +520,11 @@ export class GameScreen {
     private slotCell(p: Piece) { const s = SHAPES[p.shape]; return Math.min(Layout.cell * 0.56, 24.5 * U / Math.max(s.w, s.h), 9 * U); }
 
     private updateTray(now: number) {
+        // While the player thinks, one of the pieces wakes up and hops: pick me
+        if (now > this.trayPeek.next) {
+            this.trayPeek = { slot: now - this.lastTouch > 1500 ? Math.floor(rand(0, 3)) : -1, t: now, next: now + rand(1800, 3200) };
+            if (!this.playable[this.trayPeek.slot]) this.trayPeek.slot = -1;
+        }
         for (let i = 0; i < 3; i++) {
             const p = Save.data.tray[i], view = this.trayViews[i], k = (now - this.appearAt[i]) / 1000;
             const heldHere = !!this.drag && this.drag.slot === i;
@@ -475,6 +537,8 @@ export class GameScreen {
             const small = this.slotCell(p), back = this.returning.find(r => r.slot === i);
             let x = Layout.slotX(i), y = Layout.slotY, size = small * (k > 0.7 ? 1 : 1 - Math.exp(-k * 9) * Math.cos(k * 17));
             if (k < 0.45 && !back) y -= 9 * U * Math.exp(-k * 12);
+            const peek = this.trayPeek.slot === i ? (now - this.trayPeek.t) / 640 : 1, up = peek < 1 && !Effects.gentle ? Math.sin(Math.PI * peek) : 0;
+            y += up * 1.6 * U;
             const w = now - this.wobbleAt[i];
             if (w < 500) x += Math.sin(w / 24) * U * 2 * Math.exp(-w / 130);
             if (back) {
@@ -484,7 +548,7 @@ export class GameScreen {
                 size = Layout.cell + (small - Layout.cell) * q;
                 if (q >= 1) { this.returning.splice(this.returning.indexOf(back), 1); this.wobbleAt[i] = now; Sound.play('tick'); }
             }
-            view.show(p, false);
+            view.show(p, peek < 1);
             view.place(x, y, Math.max(1, size), this.playable[i] ? 1 : 0.4);
         }
     }

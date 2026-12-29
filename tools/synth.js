@@ -50,6 +50,8 @@ function makeSynth(ac) {
   return {
     pick() { tone(260, 700, 0, 0.1, 0.32); noise(0, 0.025, 0.2, 2600); tone(700, 900, 0.07, 0.06, 0.12); },
     tick() { tone(1500, 1150, 0, 0.028, 0.12); },
+    /** Two dull knocks: no room here. */
+    nope() { tone(250, 190, 0, 0.09, 0.3, 'triangle'); tone(210, 150, 0.1, 0.13, 0.32, 'triangle'); },
     back() { tone(360, 200, 0, 0.16, 0.16); },
     deal(i) { tone(340 + i * 90, 620 + i * 120, 0, 0.08, 0.2); },
     tap() { bar(9, 0, 0.18); },

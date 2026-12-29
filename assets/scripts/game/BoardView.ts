@@ -1,5 +1,5 @@
-import { Label, Node, Sprite, UITransform } from 'cc';
-import { Art, box, hex, makeNode, paint, picture, put, resizeBox, smooth, text, U } from '../core/Kit';
+import { Color, Label, Node, Sprite, UITransform } from 'cc';
+import { Art, box, clamp, hex, makeNode, paint, picture, put, resizeBox, smooth, text, U } from '../core/Kit';
 import { Layout } from '../core/Layout';
 import { almostFull, colorOf, gemOf, SHAPES } from '../core/Rules';
 import type { Piece } from '../core/Rules';
@@ -7,11 +7,16 @@ import { Save } from '../core/Save';
 import { Timeline } from '../core/Timeline';
 import { Effects, force } from './Effects';
 
-export interface BlastTile { k: number; x: number; y: number; color: number; gem: number; at: number; chargeFrom: number; power: number }
+export interface BlastTile { k: number; x: number; y: number; color: number; gem: number; at: number; chargeFrom: number; power: number; swell?: number }
 export interface Highlight { cells: Set<number>; lines: number[][] }
-interface Drop { t: number; dx: number; dy: number }
+interface Drop { t: number; dx: number; dy: number; fall: number }
+/** A tile that wakes up and jumps: `high` in cells. */
+interface Hop { t: number; high: number; life: number }
 
 const FALL = 60;
+
+const greyTint = new Color();
+const grey = (k: number) => greyTint.set(255 - 85 * k, 255 - 72 * k, 255 - 45 * k, 255);
 
 /** How full an 8x8 board feels tight. Simulated rounds end between 44% and 72% full, so a higher mark would never show. */
 const TIGHT = 0.6;
@@ -44,6 +49,16 @@ export class BoardView {
     private layers: Record<string, Node> = {};
     private drops: Record<number, Drop> = {};
     private waves: { x: number; y: number; t: number; power: number }[] = [];
+    private hops: Record<number, Hop> = {};
+    private refused: Record<number, number> = {};
+    /** Tiles beside the piece the finger holds over the board. They wake up to look. */
+    private onlookers = new Set<number>();
+    private onlookersFor = '';
+    /** When the lost board started to doze off, 0 if it did not. */
+    private dozeFrom = 0;
+    private nextPeek = 0;
+    /** The glowing gaps wait until a new board has landed. */
+    private settledAt = 0;
     private dip: { t: number; size: number } | null = null;
     private near = almostFull([], 0);
     private nearBoard: number[] | null = null;
@@ -93,11 +108,50 @@ export class BoardView {
         this.nearBoard = null;
         this.filledRatio = 0;
         this.drops = {};
+        this.hops = {};
+        this.refused = {};
+        this.onlookers.clear();
+        this.onlookersFor = '';
+        this.dozeFrom = this.settledAt = 0;
         this.waves.length = this.blasting.length = 0;
     }
 
     /** The placed cells fall from where the finger let go. */
-    drop(cells: number[], dx: number, dy: number) { cells.forEach(k => { this.drops[k] = { t: Timeline.now, dx, dy }; }); }
+    drop(cells: number[], dx: number, dy: number) { cells.forEach(k => { this.drops[k] = { t: Timeline.now, dx, dy, fall: FALL }; }); }
+    /** The tiles of a new board tumble in, the bottom rows first. Returns when the last one is down. */
+    arrive(): number {
+        const n = Layout.n, o = Layout.cell;
+        let last = 0;
+        Save.data.board.forEach((tile, k) => {
+            if (!tile) return;
+            const wait = (n - 1 - Math.floor(k / n)) * 55 + Math.random() * 130, fall = 190;
+            this.drops[k] = { t: Timeline.now + wait, dx: (Math.random() - 0.5) * o, dy: o * (2 + Math.random()), fall };
+            last = Math.max(last, wait + fall);
+        });
+        this.settledAt = Timeline.now + last;
+        return last;
+    }
+    private hop(k: number, wait: number, high: number, life = 340) { if (!this.dozeFrom) this.hops[k] = { t: Timeline.now + wait, high: Effects.gentle ? high * 0.4 : high, life }; }
+    private besides(cells: number[]): number[] {
+        const n = Layout.n, own = new Set(cells), found = new Set<number>();
+        for (const k of cells) for (const j of [k % n ? k - 1 : -1, k % n < n - 1 ? k + 1 : -1, k - n, k + n]) if (j >= 0 && j < n * n && !own.has(j) && Save.data.board[j]) found.add(j);
+        return [...found];
+    }
+    /** The neighbours of a landing piece are startled out of their sleep. */
+    startle(cells: number[]) { this.besides(cells).forEach(k => this.hop(k, 40 + Math.random() * 50, 0.13)); }
+    /** Everybody who is left jumps for joy, column by column, like a crowd in a stadium. */
+    cheer(rounds: number) {
+        const n = Layout.n;
+        Save.data.board.forEach((tile, k) => {
+            if (!tile) return;
+            for (let i = 0; i < rounds; i++) Timeline.after(i * 560, () => this.hop(k, k % n * 55, 0.42, 400));
+        });
+    }
+    /** These tiles are in the way: they shake their heads. */
+    refuse(cells: number[]) { cells.forEach(k => { this.refused[k] = Timeline.now; }); }
+    /** The round is lost: the tiles doze off and turn grey, from the bottom up. */
+    doze() { this.hops = {}; this.dozeFrom = Timeline.now; }
+    awaken() { this.dozeFrom = 0; }
     /** The whole board sinks under a landing piece. */
     sink(size: number) { this.dip = { t: Timeline.now + 55, size }; }
     /** A shock wave that shoves the tiles it passes. */
@@ -129,7 +183,18 @@ export class BoardView {
         this.updateFlames(now);
         this.updateGapsAndLines(now);
 
-        const lit = this.highlight;
+        const lit = this.highlight, ghostKey = this.ghost ? `${this.ghost.piece.shape}/${this.ghost.x}/${this.ghost.y}` : '';
+        if (ghostKey !== this.onlookersFor) {
+            this.onlookersFor = ghostKey;
+            const g = this.ghost;
+            this.onlookers = new Set(g ? this.besides(SHAPES[g.piece.shape].cells.map(([i, j]) => (g.y + j) * Layout.n + g.x + i)) : []);
+        }
+        // A sleeper now and then opens its eyes for a moment, so that a waiting board is not a dead one
+        if (now > this.nextPeek) {
+            this.nextPeek = now + 900 + Math.random() * 1500;
+            const k = Math.floor(Math.random() * board.length);
+            if (board[k] && !this.hops[k] && !this.blasting.length) this.hop(k, 0, 0.05, 620);
+        }
         let gems = 0;
         board.forEach((tile, k) => {
             const color = colorOf(tile), gem = gemOf(tile);
@@ -138,8 +203,9 @@ export class BoardView {
             let x = Layout.cellX(k), y = Layout.cellY(k), sx = 1, sy = 1;
             const d = this.drops[k];
             if (d) {
-                const a = (now - d.t) / FALL, b = now - d.t - 55;
-                if (a < 1) { x += d.dx * (1 - a * a); y += d.dy * (1 - a * a); sx = 0.9; sy = 1.12; }
+                const a = (now - d.t) / d.fall, b = now - d.t - d.fall + 5;
+                if (a < 0) { s.node.active = false; return; }
+                if (a < 1) { const grow = d.fall > FALL ? 0.4 + 0.6 * a : 1; x += d.dx * (1 - a * a); y += d.dy * (1 - a * a); sx = 0.9 * grow; sy = 1.12 * grow; }
                 else if (b < 480) { const q = 0.27 * Math.exp(-b / 110) * Math.cos(b / 36); sx = 1 + q; sy = 1 - q; y -= q * o / 2; }
                 else delete this.drops[k];
             }
@@ -149,10 +215,24 @@ export class BoardView {
                 const a = o * 0.5 * Math.sqrt(w.power) * Math.sin(Math.PI * q) * (1 - q * 0.5) / (1 + far / o * 0.22);
                 x += ax / far * a; y += ay / far * a;
             }
+            let awake = this.onlookers.has(k);
+            const h = this.hops[k];
+            if (h) {
+                const q = (now - h.t) / h.life;
+                if (q >= 1) delete this.hops[k];
+                else if (q > 0) { const up = Math.sin(Math.PI * q); awake = true; y += h.high * o * up; sx *= 1 - h.high * 0.3 * up; sy *= 1 + h.high * 0.3 * up; }
+            }
+            const no = this.refused[k];
+            if (no !== undefined) {
+                const t = now - no;
+                if (t > 420) delete this.refused[k]; else { awake = true; x += Math.sin(t / 24) * o * 0.12 * Math.exp(-t / 150); }
+            }
             const on = !!lit && lit.cells.has(k);
             if (on) { const q = Math.sin(now / 90 + k) * 0.035; sx = 1 + q; sy = 1 - q; }
-            s.spriteFrame = Art.frame(`tile${color}${on || this.near.awake.has(k) ? 'b' : 'a'}`);
-            put(s.node, x, y, sx, sy);
+            s.spriteFrame = Art.frame(`tile${color}${!this.dozeFrom && (on || awake || this.near.awake.has(k)) ? 'b' : 'a'}`);
+            const doze = this.dozeFrom ? smooth((now - this.dozeFrom - (Layout.n - 1 - Math.floor(k / Layout.n)) * 70) / 240) : 0;
+            paint(s, doze ? grey(doze) : no !== undefined ? hex('#ffb0a4') : hex('#ffffff'), 255);
+            put(s.node, x, y, sx, sy * (1 - doze * 0.05));
             if (!gem) return;
             const g = this.sprite(this.gems, gems++, 'gems');
             g.spriteFrame = Art.frame(`gem${gem}`);
@@ -215,7 +295,7 @@ export class BoardView {
     private updateGapsAndLines(now: number) {
         const o = Layout.cell;
         let i = 0;
-        this.near.gaps.forEach(k => {
+        if (now >= this.settledAt) this.near.gaps.forEach(k => {
             const part = (frame: string) => box(this.layers.gaps, o * 0.92, o * 0.92, o * 0.24, hex('#ffe98a'), 255, frame);
             if (!this.gaps[i]) this.gaps.push({ fill: part('round'), edge: part('frame') });
             const g = this.gaps[i++], beat = 0.5 + 0.5 * Math.sin(now / 260);
@@ -247,7 +327,7 @@ export class BoardView {
         });
         this.blasting.forEach((b, i) => {
             while (this.charging.length <= i) this.charging.push({ tile: picture(this.layers.blast, 'tile1b', o), white: picture(this.layers.blast, 'tileWhite', o), gem: picture(this.layers.blast, 'gem1', o * 0.74) });
-            const c = this.charging[i], strong = b.power >= 2, k = smooth((now - b.chargeFrom - (strong ? 80 : 40)) / (strong ? 240 : 100)) * (strong ? 1 : 0.6), d = this.drops[b.k], a = d ? (now - d.t) / FALL : 1;
+            const c = this.charging[i], strong = b.power >= 2, k = smooth((now - b.chargeFrom - (strong ? 80 : 40)) / (b.swell || (strong ? 240 : 100))) * (strong ? 1 : 0.6), d = this.drops[b.k], a = d ? clamp((now - d.t) / d.fall, 0, 1) : 1;
             let x = b.x, y = b.y;
             if (d && a < 1) { x += d.dx * (1 - a * a); y += d.dy * (1 - a * a); }
             if (!calm) { x += Math.sin(now / 9 + b.k * 2) * o * 0.09 * k; y += Math.cos(now / 11 + b.k * 3) * o * 0.09 * k; }

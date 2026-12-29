@@ -161,6 +161,8 @@ export class Hud {
     /** The score on screen, which runs up to the real one. */
     private counted = Save.data.score;
     private lastMilestone = Math.floor(Save.data.score / 1000);
+    /** The number waits for the sparks that carry the points. */
+    private countFrom = 0;
     private milestoneFlash = 0;
     private recordBeaten = Save.data.score > Save.data.target && Save.data.target > 0;
     private gardenBody: Node;
@@ -284,6 +286,12 @@ export class Hud {
         // The best runs along once it is being beaten
         this.best.set(Math.max(d.target, n), bestColor);
     }
+    /** Where points are counted: the bar of a level, or the plate on the 8x8 board. */
+    get scoreSpot() {
+        const p = Save.pointsGoal ? this.goals.node.position : this.score.node.position;
+        return { x: p.x, y: p.y };
+    }
+    waitForSparks(ms: number) { if (Timeline.now >= this.countFrom) this.countFrom = Timeline.now + ms; }
     pulseScore() {
         if (Save.pointsGoal) { this.goals.pulse(); return; }
         this.score.pulse(); if (Save.data.score > Save.data.target) this.best.pulse();
@@ -297,7 +305,7 @@ export class Hud {
     update(dt: number) {
         const d = Save.data, goal = d.score, now = Timeline.now, calm = Effects.gentle;
         let dirty = false;
-        if (this.counted < goal) {
+        if (this.counted < goal && now >= this.countFrom) {
             this.counted = Math.min(goal, this.counted + Math.max(60, (goal - this.counted) * 6) * dt);
             const milestone = Math.floor(Math.round(this.counted) / 1000);
             if (Save.keepsScore && milestone > this.lastMilestone) {

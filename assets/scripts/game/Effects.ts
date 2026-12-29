@@ -46,7 +46,9 @@ export class Effects {
     private frameMs = 16;
     private quality = 1;
     private slowUntil = 0;
-    private shakeNow: { t: number; size: number; life: number } | null = null;
+    private shakeNow: { t: number; size: number; life: number; dx: number; dy: number } | null = null;
+    /** The camera leaning in on one spot before the deciding blast. */
+    private focusNow: { t: number; x: number; y: number; ms: number } | null = null;
     private flashNow: { t: number; alpha: number } | null = null;
     private lastFlash = -9999;
     private shoutNow: { t: number; y: number; landed: boolean; force: number } | null = null;
@@ -75,6 +77,10 @@ export class Effects {
     clear() {
         this.live.forEach(p => this.release(p));
         this.live.length = 0;
+        this.focusNow = this.shakeNow = null;
+        this.world.setPosition(0, 0);
+        this.world.setScale(1, 1);
+        this.world.angle = 0;
         this.shoutNow = null;
         this.shoutNode.destroyAllChildren();
         this.numbers.destroyAllChildren();
@@ -128,7 +134,7 @@ export class Effects {
         if (!calm) {
             // Flashes are kept apart: a rapid series is unpleasant for small children
             if (step > 1 && now - this.lastFlash > 900) { this.flashNow = { t: now, alpha: 0.06 + (power - 2) * 0.17 }; this.lastFlash = now; }
-            this.shake(0.5 + f * 5.6, 220 + f * 750);
+            this.shake(0.5 + f * 5.6, 220 + f * 750, x, y - Layout.boardCenterY);
             if (step > 2) this.slowUntil = now + 45 + power * 10;
         }
         push(x, y, 0.35 + f * 4.65);
@@ -156,7 +162,7 @@ export class Effects {
             }
         }));
         for (let i = 0; i < (calm ? Math.min(1, step - 3) : (step - 3) * 3.5); i++) Timeline.after(430 + i * 170, () => this.firework(i));
-        Sound.vibrate(step > 2 ? [130, 25, 80, 25, 60 + power * 30] : step > 1 ? 70 : 32);
+        Sound.vibrate(step > 2 ? [45, 30, 32, 40, 24] : step > 1 ? 40 : 24, step > 2 ? [255, 0, 170, 0, 90] : step > 1 ? 210 : 140);
     }
 
     firework(i: number) {
@@ -202,11 +208,17 @@ export class Effects {
             vx: rand(-6, 6) * U, vy: U * rand(20, 50), color: pickOne(FIRE), size: U * rand(1.6, 4), life: rand(600, 1000) });
     }
 
-    /** A weaker shake never cuts a stronger one short. */
-    shake(size: number, life: number) {
+    /** Leans in on a spot for `ms`, then lets go together with the blast. */
+    focus(x: number, y: number, ms: number) { if (!Effects.gentle) this.focusNow = { t: Timeline.now, x, y, ms }; }
+
+    /** Throws the picture towards (x, y), seen from the middle, and springs back. A weaker shake never cuts a stronger one short. */
+    shake(size: number, life: number, x = 0, y = -1) {
         if (Effects.gentle) return;
         const s = this.shakeNow, now = Timeline.now, left = s ? s.size * Math.max(0, 1 - (now - s.t) / s.life) ** 2 : 0;
-        if (size * U > left) this.shakeNow = { t: now, size: size * U, life };
+        if (size * U > left) {
+            const far = Math.hypot(x, y);
+            this.shakeNow = { t: now, size: size * U, life, dx: far > U ? x / far : 0, dy: far > U ? y / far : -1 };
+        }
     }
 
     shout(name: string, combo: number, y: number, power: number) {
@@ -321,11 +333,22 @@ export class Effects {
     }
 
     private updateShake(now: number) {
-        const s = this.shakeNow;
+        const s = this.shakeNow, f = this.focusNow;
+        if (f) {
+            const t = now - f.t, k = t < f.ms ? smooth(t / f.ms) : 1 - smooth((t - f.ms) / 260), z = 0.065 * k;
+            if (t > f.ms + 260) this.focusNow = null;
+            if (!s) {
+                this.world.angle = 0;
+                this.world.setPosition(-f.x * z, -f.y * z);
+                this.world.setScale(1 + z, 1 + z);
+                return;
+            }
+        }
         if (!s) return;
         const k = (now - s.t) / s.life, a = Math.max(0, 1 - k) ** 2;
         if (k >= 1) this.shakeNow = null;
-        this.world.setPosition(Math.sin(k * 47) * s.size * a, Math.cos(k * 39) * s.size * a);
+        const along = Math.cos(k * 44) * s.size * a, across = Math.sin(k * 37) * s.size * 0.35 * a;
+        this.world.setPosition(s.dx * along - s.dy * across, s.dy * along + s.dx * across);
         this.world.angle = Math.sin(k * 31) * s.size / U * 0.22 * a;
         const zoom = 1 + (0.03 + 2.2 * s.size / Layout.width) * a;
         this.world.setScale(zoom, zoom);

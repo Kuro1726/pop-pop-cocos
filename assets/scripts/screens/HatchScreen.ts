@@ -111,7 +111,7 @@ export class HatchScreen extends Screen {
         tween(opacityOf(this.label.node)).to(0.35, { opacity: 255 }).start();
         Sound.play('hatch');
         Sound.duckMusic(1.6);
-        Sound.vibrate([40, 40, 90]);
+        Sound.vibrate([30, 40, 45], [140, 0, 255]);
         this.effects.shake(3, 480);
         if (!Effects.gentle) this.effects.add('rays', { x: 0, y: this.centerY, size: this.size * 2.4, life: 560 });
         this.effects.add('glow', { x: 0, y: this.centerY, size: this.size * 2.6, life: 520 });

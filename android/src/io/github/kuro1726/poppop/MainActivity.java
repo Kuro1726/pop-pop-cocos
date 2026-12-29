@@ -3,11 +3,15 @@ package io.github.kuro1726.poppop;
 import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
+import android.media.AudioAttributes;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
 import android.view.DisplayCutout;
 import android.view.View;
+import android.webkit.JavascriptInterface;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -45,6 +49,7 @@ public class MainActivity extends Activity {
         s.setAllowFileAccess(false);
         s.setAllowContentAccess(false);
         s.setTextZoom(100);
+        web.addJavascriptInterface(new Haptic(getSystemService(Vibrator.class)), "Haptic");
         web.setWebViewClient(new Files());
         frame = new FrameLayout(this);
         frame.setBackgroundColor(SKY);
@@ -86,6 +91,26 @@ public class MainActivity extends Activity {
         frame.removeView(web);
         web.destroy();
         super.onDestroy();
+    }
+
+    /** Vibration with adjustable strength, which a web page alone cannot do. */
+    private static final class Haptic {
+        // Counted as game vibration, so it still works when touch feedback is off in the phone settings.
+        private static final AudioAttributes GAME = new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME).build();
+        private final Vibrator vibrator;
+
+        Haptic(Vibrator vibrator) { this.vibrator = vibrator; }
+
+        /** Comma-separated steps: milliseconds, and strength from 0 (off) to 255. */
+        @JavascriptInterface
+        public void play(String timings, String strengths) {
+            if (vibrator == null || !vibrator.hasVibrator()) return;
+            String[] t = timings.split(","), a = strengths.split(",");
+            long[] ms = new long[t.length];
+            int[] amp = new int[t.length];
+            for (int i = 0; i < t.length; i++) { ms[i] = Long.parseLong(t[i]); amp[i] = Integer.parseInt(a[i]); }
+            vibrator.vibrate(VibrationEffect.createWaveform(ms, amp, -1), GAME);
+        }
     }
 
     private final class Files extends WebViewClient {

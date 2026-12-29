@@ -31,6 +31,7 @@ await g.run('Sv.addPoints(Math.round(Sv.pointsGoal*0.6));M.hud.pulseScore()'); a
 check('level 1 can be won', await playLevel());
 check('level 1 asks for points and got them', await g.run('return Sv.levelWon&&Sv.pointsGoal>0&&Sv.data.score>=Sv.pointsGoal&&Sv.data.best===12450'), await g.run('return[Sv.data.score,Sv.data.best]'));
 await g.sleep(2300); await shot('3-win');
+check('the camera is back in place', await g.run('return M.world.scale.x===1&&M.world.position.x===0'), await g.run('return[M.world.scale.x,M.world.position.x]'));
 const tidied = await g.run('return Sv.data.tidied');
 await g.tapNode('M.win.node.getChildByName("panel").getChildByName("next")'); await g.sleep(700);
 check('the next level opens and the stars are kept', await g.run(`return Sv.data.level===1&&save().levelStars[0]===${Math.max(1, 3 - tidied)}`), await g.run('return[Sv.data.level,Sv.data.levelStars]'));
